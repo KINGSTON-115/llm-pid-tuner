@@ -106,8 +106,10 @@ class AnthropicSDKProvider(BaseLLMProvider):
             model=self.model,
             system=system_prompt,
             messages=anthropic_msgs,
-            temperature=0.3,
             max_tokens=1000,
+            # anthropic>=1.0 no longer takes temperature as a keyword argument,
+            # but the API still reads it from the request body.
+            extra_body={"temperature": 0.3},
         ) as stream:
             for text in stream.text_stream:
                 if text:
