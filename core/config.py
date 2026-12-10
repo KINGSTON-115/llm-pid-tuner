@@ -92,6 +92,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "ORCAROUTER_BASE_URL"           : "",
     "ORCAROUTER_AUTH_BASE_URL"      : "",
     "ORCAROUTER_API_BASE_URL"       : "",
+    # Nodecode provider (OpenAI-compatible). Dedicated slots override generic
+    # LLM_API_KEY / LLM_API_BASE_URL when LLM_PROVIDER is set to "nodecode".
+    "NODECODE_API_KEY"              : "",
+    "NODECODE_API_BASE_URL"         : "",
     "HTTP_PROXY"                    : "",
     "HTTPS_PROXY"                   : "",
     "ALL_PROXY"                     : "",

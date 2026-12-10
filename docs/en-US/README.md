@@ -71,7 +71,7 @@ See the [desktop guide](DESKTOP_GUIDE.md) for details. The package also includes
 Use **Connection settings** in the desktop, or start from
 [`config.example.json`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json)
 when running from source. AI mode supports OpenAI-compatible endpoints, the native
-Claude API, OrcaRouter, and local services such as Ollama / LM Studio.
+Claude API, OrcaRouter, Nodecode, and local services such as Ollama / LM Studio.
 **Offline rules need no model service.**
 
 The [configuration guide](CONFIGURATION.md) covers providers, hardware protocols,
