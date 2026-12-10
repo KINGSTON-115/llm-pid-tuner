@@ -65,7 +65,7 @@ DLC 独立发布；随包脚本只做离线计算，实际设备连接由现有�
 
 桌面版通过“连接设置”填写接口和串口；源码运行可参考
 [`config.example.json`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json)。
-AI 模式支持 OpenAI 兼容接口、Claude 原生接口、OrcaRouter，以及 Ollama / LM Studio 等本地服务。
+AI 模式支持 OpenAI 兼容接口、Claude 原生接口、OrcaRouter、Nodecode，以及 Ollama / LM Studio 等本地服务。
 **离线规则体验不需要模型服务。**
 
 [配置指南](docs/zh-CN/CONFIGURATION.md)集中说明模型接口、硬件协议、代理、CSV 导出、参数护栏和常见问题。

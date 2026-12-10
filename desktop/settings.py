@@ -122,7 +122,7 @@ class SettingsDialog(QDialog):
                 form.addRow(text(title), widget)
 
         ai = page("ai_model")
-        field(ai, "protocol", "LLM_PROVIDER", choices=[("openai", "openai"), ("anthropic", "anthropic"), ("openai_claude", "openai_claude"), ("auto", "auto")])
+        field(ai, "protocol", "LLM_PROVIDER", choices=[("openai", "openai"), ("anthropic", "anthropic"), ("openai_claude", "openai_claude"), ("nodecode", "nodecode"), ("auto", "auto")])
         field(ai, "url", "LLM_API_BASE_URL")
         field(ai, "model", "LLM_MODEL_NAME")
         field(ai, "API Key", "LLM_API_KEY", password=True)
@@ -130,6 +130,8 @@ class SettingsDialog(QDialog):
         ai.addRow(text("provider_hint", "muted", True))
         self.orca_note = text("orca_hint", "muted", True)
         ai.addRow(self.orca_note)
+        self.nodecode_note = text("nodecode_hint", "muted", True)
+        ai.addRow(self.nodecode_note)
         self.fields["LLM_PROVIDER"].currentIndexChanged.connect(self._provider_changed)
         self._provider_changed()
         hardware = page("hardware")
@@ -167,11 +169,22 @@ class SettingsDialog(QDialog):
             widget.setText(path)
 
     def _provider_changed(self):
+        from llm.nodecode import DEFAULT_API_BASE, DEFAULT_MODEL, is_nodecode_provider
         from llm.orcarouter import is_orcarouter_provider
-        is_orca = is_orcarouter_provider(self.fields["LLM_PROVIDER"].currentData())
+        selected = self.fields["LLM_PROVIDER"].currentData()
+        is_orca = is_orcarouter_provider(selected)
+        is_nc = is_nodecode_provider(selected)
         self.orca_note.setVisible(is_orca)
+        self.nodecode_note.setVisible(is_nc)
         for key in ("LLM_API_BASE_URL", "LLM_API_KEY", "LLM_MODEL_NAME"):
             self.fields[key].setEnabled(not is_orca)
+        if is_nc:
+            url_field = self.fields["LLM_API_BASE_URL"]
+            if url_field.text().strip().rstrip("/").lower() in ("", "https://api.openai.com/v1", "https://api.openai.com"):
+                url_field.setText(DEFAULT_API_BASE)
+            model_field = self.fields["LLM_MODEL_NAME"]
+            if model_field.text().strip().lower() in ("", "gpt-4o"):
+                model_field.setText(DEFAULT_MODEL)
 
     def _save(self):
         values = {}
@@ -182,10 +195,18 @@ class SettingsDialog(QDialog):
                 values[key] = widget.value()
             else:
                 values[key] = widget.text().strip()
+        from llm.nodecode import is_nodecode_provider
         from llm.orcarouter import is_orcarouter_provider
-        if not is_orcarouter_provider(values["LLM_PROVIDER"]) and not values["LLM_API_BASE_URL"].startswith(("http://", "https://")):
-            warning(self, t("check_settings"), t("invalid_url"))
-            return
+        provider = values["LLM_PROVIDER"]
+        url = values["LLM_API_BASE_URL"]
+        if not is_orcarouter_provider(provider):
+            if is_nodecode_provider(provider):
+                if url and not url.startswith(("http://", "https://")):
+                    warning(self, t("check_settings"), t("invalid_url"))
+                    return
+            elif not url.startswith(("http://", "https://")):
+                warning(self, t("check_settings"), t("invalid_url"))
+                return
         try:
             save_settings({key: value for key, value in values.items() if value != self.original[key]})
         except (OSError, ValueError) as exc:

@@ -16,6 +16,8 @@
     "ORCAROUTER_BASE_URL": "",
     "ORCAROUTER_AUTH_BASE_URL": "",
     "ORCAROUTER_API_BASE_URL": "",
+    "NODECODE_API_KEY": "",
+    "NODECODE_API_BASE_URL": "",
     "HTTP_PROXY": "",
     "HTTPS_PROXY": "",
     "ALL_PROXY": "",

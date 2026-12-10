@@ -58,7 +58,7 @@ Windows 上可以用安装过依赖的 Python 打开 `desktop_main.pyw`，不显
 ## AI、硬件和 Simulink
 
 打开左侧“连接设置”，填写接口协议、API 地址、模型名称、API Key 和超时，保存后选择“AI 自动调参”。
-支持项目原有的 OpenAI 兼容接口、Claude 原生和 Claude 中转协议。
+支持项目原有的 OpenAI 兼容接口、Claude 原生、Claude 中转协议以及内置的 Nodecode 选项（自动填充默认地址 `https://api.nodecode.ai/v1` 与模型 `nodecode-cyber-v1`）。
 API Key 在窗口中遮掩显示，保存位置仍是本机 `config.json`；它不是加密密钥库。
 保存只更新编辑过的字段，保留其他配置，包括代理和高级 Simulink 设置。
 环境变量仍按原有配置规则在下次启动时覆盖文件配置。

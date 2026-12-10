@@ -3,6 +3,12 @@ from __future__ import annotations
 from typing import Any, Callable, Iterable, Mapping
 
 from core.compat import slotted_dataclass
+from llm.nodecode import (
+    effective_api_key as nodecode_effective_api_key,
+    is_nodecode_provider,
+    resolve_base_url as nodecode_resolve_base_url,
+    resolve_model as nodecode_resolve_model,
+)
 from llm.orcarouter import (
     effective_api_key,
     is_orcarouter_provider,
@@ -53,6 +59,13 @@ def models_endpoint(
         origins = resolve_origins({}, shared_base=normalized_base_url or None)
         return (
             f"{origins.api_base}/models",
+            {"Authorization": f"Bearer {api_key}"},
+        )
+
+    if is_nodecode_provider(normalized_provider):
+        resolved = nodecode_resolve_base_url({}, explicit_base_url=normalized_base_url)
+        return (
+            f"{resolved}/models",
             {"Authorization": f"Bearer {api_key}"},
         )
 
@@ -224,14 +237,16 @@ def collect_doctor_checks(
         )
     )
 
-    # The OrcaRouter key has its own slot, so the generic placeholder check
-    # must not fire for a user who selected the OrcaRouter provider.
+    # Dedicated-key providers (OrcaRouter, Nodecode) have their own slots, so
+    # the generic placeholder check must not fire when a dedicated key is set.
     orcarouter_selected = is_orcarouter_provider(config.get("LLM_PROVIDER"))
-    effective_key = (
-        effective_api_key(config)
-        if orcarouter_selected
-        else str(config.get("LLM_API_KEY", "") or "")
-    )
+    nodecode_selected = is_nodecode_provider(config.get("LLM_PROVIDER"))
+    if orcarouter_selected:
+        effective_key = effective_api_key(config)
+    elif nodecode_selected:
+        effective_key = nodecode_effective_api_key(config)
+    else:
+        effective_key = str(config.get("LLM_API_KEY", "") or "")
     configured_key = effective_key or str(config.get("LLM_API_KEY", "") or "")
 
     required_fields = (
@@ -241,12 +256,14 @@ def collect_doctor_checks(
         "LLM_PROVIDER",
     )
     missing = [field for field in required_fields if not config.get(field)]
-    if orcarouter_selected and not config.get("LLM_API_KEY"):
+    if (orcarouter_selected or nodecode_selected) and not config.get("LLM_API_KEY"):
         missing = [field for field in missing if field != "LLM_API_KEY"]
-    if orcarouter_selected:
+    if orcarouter_selected or nodecode_selected:
         missing = [field for field in missing if field != "LLM_API_BASE_URL"]
+    if nodecode_selected:
+        missing = [field for field in missing if field != "LLM_MODEL_NAME"]
     placeholder_key = configured_key == "your-api-key-here" or (
-        orcarouter_selected and not effective_key
+        (orcarouter_selected or nodecode_selected) and not effective_key
     )
     if missing or placeholder_key:
         detail: list[str] = []
@@ -267,13 +284,18 @@ def collect_doctor_checks(
             )
         )
     else:
+        resolved_model = (
+            nodecode_resolve_model(config)
+            if nodecode_selected
+            else config.get("LLM_MODEL_NAME")
+        )
         checks.append(
             DoctorCheck(
                 tr_fn("配置字段", "config fields"),
                 "PASS",
                 (
                     f"{tr_fn('提供商', 'provider')}={config.get('LLM_PROVIDER')} "
-                    f"{tr_fn('模型', 'model')}={config.get('LLM_MODEL_NAME')} "
+                    f"{tr_fn('模型', 'model')}={resolved_model} "
                     f"api_key={mask_secret(configured_key)}"
                     + (
                         f" auth_method={config.get('ORCAROUTER_AUTH_METHOD') or 'api_key'}"
@@ -290,6 +312,8 @@ def collect_doctor_checks(
         # OrcaRouter's inference origin is a fixed public default; the user
         # is not required to also fill in LLM_API_BASE_URL.
         base_url = resolve_origins(dict(config)).api_base
+    elif is_nodecode_provider(provider):
+        base_url = nodecode_resolve_base_url(config)
     if not base_url:
         checks.append(
             DoctorCheck(

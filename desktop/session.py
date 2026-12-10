@@ -80,12 +80,19 @@ class RunOptions:
         if self.mode == "hardware" and CONFIG.get("HARDWARE_PROFILE") == "mspm0_datavision":
             raise ValueError(t("readonly_profile"))
         if self.strategy == "ai":
-            if not str(CONFIG.get("LLM_MODEL_NAME", "")).strip():
-                raise ValueError(t("missing_model"))
+            from llm.nodecode import is_nodecode_provider
             from llm.orcarouter import is_orcarouter_provider
-            url = str(CONFIG.get("LLM_API_BASE_URL", ""))
-            if not is_orcarouter_provider(CONFIG.get("LLM_PROVIDER", "")) and not url.startswith(("http://", "https://")):
-                raise ValueError(t("missing_url"))
+            provider = CONFIG.get("LLM_PROVIDER", "")
+            is_nodecode = is_nodecode_provider(provider)
+            if not is_nodecode and not str(CONFIG.get("LLM_MODEL_NAME", "")).strip():
+                raise ValueError(t("missing_model"))
+            url = str(CONFIG.get("LLM_API_BASE_URL", "")).strip()
+            if not is_orcarouter_provider(provider):
+                if is_nodecode:
+                    if url and not url.startswith(("http://", "https://")):
+                        raise ValueError(t("missing_url"))
+                elif not url.startswith(("http://", "https://")):
+                    raise ValueError(t("missing_url"))
 
 
 class OfflineTuner:
@@ -219,7 +226,7 @@ class DesktopSession:
                 result.update(provider="offline", model="conservative_rules")
         except Exception as exc:
             message = str(exc)
-            for field in ("LLM_API_KEY", "ORCAROUTER_API_KEY"):
+            for field in ("LLM_API_KEY", "ORCAROUTER_API_KEY", "NODECODE_API_KEY"):
                 key = str(CONFIG.get(field, ""))
                 if key:
                     message = message.replace(key, "••••")

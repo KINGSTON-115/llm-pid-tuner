@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from core.buffer import AdvancedDataBuffer
 from core.compat import slotted_dataclass
 from core.config import CONFIG
+from llm.nodecode import effective_model
 from core.history import TuningHistory
 from pid_safety import (
     apply_pid_guardrails,
@@ -349,7 +350,7 @@ def build_tuning_result(
     )
     return {
         "provider": CONFIG["LLM_PROVIDER"],
-        "model": CONFIG["LLM_MODEL_NAME"],
+        "model": effective_model(CONFIG),
         "rounds_completed": state.last_round,
         "final_pid": dict(final_pid),
         "final_secondary_pid": deepcopy(final_secondary_pid),
