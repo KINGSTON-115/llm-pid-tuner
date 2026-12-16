@@ -5,13 +5,13 @@
 
 ## 启动
 
-**Windows 免安装版**：从 [v2.5.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0)
-下载 `llm-pid-tuner-v2.5.0-windows-x64.zip`，完整解压后双击 `llm-pid-tuner-desktop.exe`。
+**Windows 免安装版**：从 [v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0)
+下载 `llm-pid-tuner-v2.6.0-windows-x64.zip`，完整解压后双击 `llm-pid-tuner-desktop.exe`。
 不需要安装 Python，必须保留同目录的 `_internal`。同包的 `llm-pid-tuner.exe` 提供终端命令。
 升级时将原来的 `config.json` 复制到新目录即可保留配置；发布包不包含个人配置或密钥。
 
 源码方式需要 **Python 3.10 或更新版本**：
-使用 `v2.5.0` 标签或更新的 `dev` 分支；`main` 的源码更新可能晚于发布标签。
+使用 `v2.6.0` 标签或更新的 `dev` 分支；`main` 的源码更新可能晚于发布标签。
 
 ```powershell
 python -m pip install -r requirements-desktop.txt
@@ -55,6 +55,15 @@ Windows 上可以用安装过依赖的 Python 打开 `desktop_main.pyw`，不显
 不是预制曲线。目标值默认保持不变，也可在运行时输入新值并点击“应用运行时目标值”。
 仿真速度改变等待时间，不改变模型的采样步长。
 
+## 换一种控制器
+
+在本地热仿真里，展开「经典 PID」下拉框，试试增量式 PID、抗饱和 PID、微分滤波 PID、前馈 + PID 或一阶 LADRC。点 **参数** 调整初值、范围和单轮步长，锁住不想改的参数。用 **JSON** 导入自己的控制公式。[模板和公式示例](CONTROLLERS.md)
+
+- **开始前**：看 60 秒固定参数预览。预览不调用模型，也不计入实验。
+- **调参时**：AI 建议先在本地热模型里试跑；无效建议不会直接应用。连续出错会暂停请求，改用本地筛选。无需另装 MCP 服务。
+- **完成后**：如果最终参数已经采样验证，可在「实验对比 → 复验曲线」比较三组同条件冷启动结果。最后一轮刚回退的参数可能显示「未验证」，请重新测试，不要直接照搬到实机。
+- **已有 CSV**：从「实验对比」导入桌面版导出文件，或使用含 `timestamp_ms,setpoint,input` 的 UTF-8 文件。时间列也可用 `time_s`（秒）。
+
 ## AI、硬件和 Simulink
 
 打开左侧“连接设置”，填写接口协议、API 地址、模型名称、API Key 和超时，保存后选择“AI 自动调参”。
@@ -66,6 +75,7 @@ API Key 在窗口中遮掩显示，保存位置仍是本机 `config.json`；它�
 `python tuner.py --orcarouter-settings` 入口，桌面设置中不会把它改成自由填写模型名。
 
 - **串口硬件**：选择具体端口或 `DEMO` 虚拟串口，可用“刷新”重新扫描。
+  先点 **只读检测串口** 核对遥测和 PID 回读；这一步不写入参数。正式调参会写入设备，请全程值守，保留独立限温和物理断电手段。
   波特率和硬件协议在连接设置中配置。连接时读取设备当前 PID 和目标值，不写入界面初始值。
   开始后，AI 调参引擎会按现有护栏写回参数。MSPM0 DataVision 为只读协议，桌面调参暂不支持。
   双控制器遥测会显示第二组 PID，并保存在 CSV 中。
