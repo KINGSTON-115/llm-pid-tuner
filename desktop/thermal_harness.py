@@ -194,7 +194,7 @@ class ThermalHarness:
                 self.stop_reason = 'ineffective'
             elif self.holds >= 2:
                 self.stop_reason = 'observe'
-            elif self.target_calls >= 6:
+            elif self.target_calls >= 6 or getattr(tuner, 'budget_exhausted', False) is True:
                 self.stop_reason = 'budget'
             self.blocked = self.stop_reason is not None
             self.next_call = index + (2 if model_valid else 3)

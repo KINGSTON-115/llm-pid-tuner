@@ -59,6 +59,7 @@ class Workbench(QMainWindow):
         self.setMinimumSize(1060, 650)
         self.session: DesktopSession | None = None
         self.archive = SessionArchive()
+        self.benchmark_report = None
         self._closing = False
         self._finished = False
         self._started_at = 0.
@@ -267,6 +268,9 @@ class Workbench(QMainWindow):
         self.compare_button = self._button("compare")
         self.compare_button.clicked.connect(self.compare_runs)
         layout.addWidget(self.compare_button)
+        self.benchmark_button = self._button("benchmark")
+        self.benchmark_button.clicked.connect(self.benchmark_models)
+        layout.addWidget(self.benchmark_button)
         layout.addSpacing(6)
         layout.addWidget(self._label("preferences", "navCaption"))
         self.settings_button = self._button("connections")
@@ -552,6 +556,7 @@ class Workbench(QMainWindow):
                                      (self.history_nav, "history", c.sidebar_text),
                                      (self.logs_nav, "logs", c.sidebar_text),
                                      (self.compare_button, "compare", c.sidebar_text),
+                                     (self.benchmark_button, "mae", c.sidebar_text),
                                      (self.settings_button, "settings", c.sidebar_text),
                                      (self.start_button, "play", c.accent_text),
                                      (self.stop_button, "stop", c.danger),
@@ -857,6 +862,14 @@ class Workbench(QMainWindow):
         self._render_counts()
         self.plot.update()
 
+    def benchmark_models(self):
+        if self.session is not None:
+            return
+        from desktop.benchmark_dialog import BenchmarkDialog
+        dialog = BenchmarkDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
     def compare_runs(self):
         if self.session is not None:
             return
@@ -1007,7 +1020,8 @@ class Workbench(QMainWindow):
         session.start()
 
     def _set_active(self, active):
-        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.compare_button, self.rounds,
+        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.compare_button,
+                       self.benchmark_button, self.rounds,
                        self.samples, self.speed, self.settings_button, self.law, self.edit_parameters, self.formula_button, self.local_search, *self.gains.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)

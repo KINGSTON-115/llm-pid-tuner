@@ -17,7 +17,8 @@ from sim.runtime import publish_event
 
 
 def run_formula_tuning(env, tuner, mode, event_sink=None, controller=None,
-                       max_rounds=None, disable_early_exit=False, start_time=0., current_stream_round=None):
+                       max_rounds=None, disable_early_exit=False, start_time=0., current_stream_round=None,
+                       *, convergence=None):
     from core.tuning_engine import _tuner_usage
     formula = env.controller_formula
     max_rounds = int(CONFIG["MAX_TUNING_ROUNDS"] if max_rounds is None else max_rounds)
@@ -25,9 +26,10 @@ def run_formula_tuning(env, tuner, mode, event_sink=None, controller=None,
         raise ValueError("max_rounds must be non-negative")
     started = start_time or time.time()
     usage_start = _tuner_usage(tuner)["transport_attempts"]
-    rules = dict(avg_error_threshold=CONFIG["GOOD_ENOUGH_AVG_ERROR"],
-                 steady_state_error_threshold=CONFIG["GOOD_ENOUGH_STEADY_STATE_ERROR"],
-                 overshoot_threshold=CONFIG["GOOD_ENOUGH_OVERSHOOT"],
+    limits = CONFIG if convergence is None else convergence
+    rules = dict(avg_error_threshold=limits["GOOD_ENOUGH_AVG_ERROR"],
+                 steady_state_error_threshold=limits["GOOD_ENOUGH_STEADY_STATE_ERROR"],
+                 overshoot_threshold=limits["GOOD_ENOUGH_OVERSHOOT"],
                  require_avg_error_threshold=mode != "simulink")
     experiments, decisions, rejected = [], [], set()
     best, previous, observe = None, None, None
@@ -101,7 +103,7 @@ def run_formula_tuning(env, tuner, mode, event_sink=None, controller=None,
             rejected.add(parameter_signature(parameters))
         observation, observe = observe, None
         previous = record
-        if stable >= CONFIG["REQUIRED_STABLE_ROUNDS"] and not disable_early_exit:
+        if stable >= limits["REQUIRED_STABLE_ROUNDS"] and not disable_early_exit:
             reason = "stable_rounds_reached"
             break
         if best and parameters != best["parameters"] and should_rollback_to_best(metrics, best["metrics"]) and not disable_early_exit:
