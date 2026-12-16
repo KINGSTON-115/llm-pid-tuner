@@ -12,21 +12,11 @@ If you only want to get your first run working, start with the standard single-c
 
 ---
 
-## Quick Start (download the exe, no Python required)
+## Quick start (Windows desktop)
 
-If you do not want to set up a Python environment, just download the pre-built exe:
-
-1. Download the latest `llm-pid-tuner.exe` from the Releases page
-2. Put `llm-pid-tuner.exe` and `config.json` in the same folder
-3. Edit `config.json` and fill in your LLM API key plus the Simulink settings described below
-4. Double-click `llm-pid-tuner.exe`, or run it from a terminal:
-
-   ```bash
-   llm-pid-tuner.exe
-   ```
-
-5. Choose "Simulink simulation tuning" from the menu
-6. Press Enter when tuning finishes; the tuned values are saved back to the `.slx` file
+1. Download the Windows x64 ZIP from [v2.6.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0). Extract everything, including `_internal`.
+2. Back up your model. Open `llm-pid-tuner-desktop.exe` and enter the AI endpoint, Simulink model path, PID block and output signal under **Connections**. Advanced settings are in `config.json`, created on first launch.
+3. Select **MATLAB / Simulink** under **Environment**. Check the settings before starting. This mode requires an AI endpoint and does not use the built-in thermal model to screen proposals.
 
 > **Prerequisite:** MATLAB must already be installed and licensed on your machine. The packaged app does not replace a local MATLAB installation or license.
 
@@ -353,18 +343,13 @@ Do not fill every advanced field on day one. The stable pattern is:
 
 ## Step 4: Run
 
-### Option A: via launcher (recommended)
+### Option A: use the console launcher in the ZIP
 
-```bash
-llm-pid-tuner.exe
+After setting `MATLAB_MODEL_PATH`, run this from the extracted folder:
+
+```powershell
+.\llm-pid-tuner.exe sim
 ```
-
-Choose "Simulink simulation tuning" from the menu. The tool will:
-1. **Run environment diagnostics**: Automatically use `doctor.py` logic to check if MATLAB Engine is available and config fields are complete.
-2. **Pre-Tuning Dialog** (interactive mode): Prompt you for natural language tuning preferences (e.g., "no overshoot allowed").
-3. **Start tuning**: Launch MATLAB Engine, load the model, and begin tuning. 
-
-When tuning finishes, press Enter to exit. The final parameters are saved back to the `.slx` file.
 
 ### Option B: call `simulator.py` directly
 
@@ -382,24 +367,7 @@ python simulator.py --lang zh
 
 ## Tuning strategy
 
-The LLM still follows the same three-phase tuning sequence:
-
-### Phase 1: tune P only
-
-- Keep I near 0 and D = 0
-- Increase P aggressively to find a useful gain region quickly
-
-### Phase 2: add I to reduce steady-state error
-
-- Only start increasing I after P is reasonably stable
-- Increase I gradually until the steady-state error approaches zero
-- If overshoot or oscillation appears, reduce I
-
-### Phase 3: add D only if needed
-
-- Only introduce D when the P+I combination still overshoots or oscillates noticeably
-- Start with a small D
-- If P+I already looks good, D can stay at 0
+The model uses error, overshoot, oscillation and control effort to choose adjustments. It does not require zeroing I and D first. Simulink uses its own measurements and parameter readback, not predictions from the built-in thermal model.
 
 > **Note:** `SimTime(ms)` is simulation time in milliseconds, not real-world wall-clock time.
 

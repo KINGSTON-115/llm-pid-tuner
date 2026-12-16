@@ -12,21 +12,11 @@
 
 ---
 
-## 快速开始（下载 exe，零代码运行）
+## 快速开始（Windows 桌面版）
 
-如果你不想配置 Python 环境，直接下载打包好的 exe 即可：
-
-1. 从 Releases 页面下载最新的 `llm-pid-tuner.exe`
-2. 将 `llm-pid-tuner.exe` 和同目录的 `config.json` 放在同一个文件夹里
-3. 编辑 `config.json`，填入你的 LLM API Key 和 Simulink 相关配置（详见下文）
-4. 双击运行 `llm-pid-tuner.exe`，或在终端中执行：
-
-   ```bash
-   llm-pid-tuner.exe
-   ```
-
-5. 在菜单中选择「Simulink 仿真调参」
-6. 调参完成后按 Enter 退出，结果会保存回 `.slx` 文件
+1. 从 [v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0) 下载 Windows x64 ZIP，完整解压并保留 `_internal`。
+2. 备份模型，打开 `llm-pid-tuner-desktop.exe`。在「连接设置」填写模型接口、Simulink 模型路径、PID 模块和输出信号。高级选项见同目录首次启动生成的 `config.json`。
+3. 在「运行环境」选择 **MATLAB / Simulink**，确认设置后开始调参。此模式需要 AI 接口，不使用内置热仿真的预筛选。
 
 > **前提**：你的电脑上需要已安装并激活 MATLAB。打包版不会替代本机 MATLAB 许可证。
 
@@ -342,16 +332,13 @@ whos y_out
 
 ## 第 4 步：运行
 
-### 方式一：通过 launcher（推荐）
+### 方式一：使用发布包的终端入口
 
-```bash
-llm-pid-tuner.exe
+配置 `MATLAB_MODEL_PATH` 后，在解压目录执行：
+
+```powershell
+.\llm-pid-tuner.exe sim
 ```
-
-在菜单中选择「Simulink 仿真调参」，程序会：
-1. **执行环境诊断**：自动调用内部的 `doctor.py` 逻辑，检查 MATLAB Engine 是否可用、配置字段是否完整。
-2. **预调参对话**（交互模式下）：你可以用自然语言输入调参偏好（如“超调不能超过 5%”）。
-3. **启动仿真调参**：自动启动 MATLAB Engine、加载模型并开始调参。调参完成后按 Enter 退出，最终 PID 参数会自动保存回 `.slx` 文件。
 
 ### 方式二：直接调用 simulator
 
@@ -369,21 +356,7 @@ python simulator.py --lang en
 
 ## 调参策略说明
 
-LLM 仍然采用标准的三阶段调参顺序：
-
-### 阶段一：单独整定 P
-- 保持 I 接近 0、D = 0，只调整 P
-- 大步提升 P，快速找到响应速度满意且超调 < 5% 的 P 区间
-
-### 阶段二：引入 I 消除稳态误差
-- P 稳定后才开始加 I
-- I 从小到大，直到稳态误差趋近于零
-- 若加 I 后出现超调或振荡，说明 I 过大，需减小
-
-### 阶段三：必要时引入 D 抑制超调
-- 仅当 P+I 组合仍有明显超调或振荡时才引入 D
-- D 从小值开始，D 过大会导致响应变慢（过度阻尼）
-- 若 P+I 已满足要求，D 保持 0
+模型根据实测误差、超调、振荡和控制输出选择调整方向，不要求先把 I、D 清零。Simulink 使用自身模拟结果和参数回读，不把内置温控仿真的预测当成模型数据。
 
 > **注意**：每轮仿真时间序列中的 `SimTime(ms)` 是仿真时间（毫秒），不是真实世界时间。
 

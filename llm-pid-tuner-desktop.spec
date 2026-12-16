@@ -5,9 +5,17 @@ from PySide6.QtCore import QLibraryInfo
 import os
 import sys
 
-# Conda's libffi may live outside DLLs and PyInstaller's normal search path.
-ffi = Path(sys.prefix) / "Library" / "bin" / "ffi.dll"
-binaries = [(str(ffi), ".")] if ffi.exists() else []
+# Launching the build with the interpreter's full path does not activate Conda.
+# Include the matching Windows runtime DLLs even if Library/bin is not on PATH.
+binaries = []
+if sys.platform == "win32":
+    dll_dir = Path(sys.prefix) / "Library" / "bin"
+    for name in ("ffi.dll", "libbz2.dll", "liblzma.dll", "libexpat.dll",
+                 "libcrypto-3-x64.dll", "libssl-3-x64.dll"):
+        dll = dll_dir / name
+        if dll.is_file():
+            binaries.append((str(dll), "."))
+
 translations = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
 qt_copy = [(str(translations / "qtbase_zh_CN.qm"), "PySide6/translations")]
 

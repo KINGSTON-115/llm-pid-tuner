@@ -206,17 +206,10 @@ This is why early stopping and stable-round counting are built into the runtime.
 
 ## 7. Packaging Notes
 
-The Windows executable is built with `PyInstaller`, with `launcher.py` as the entry point.
+PyInstaller builds the Windows x64 ZIP using `llm-pid-tuner-desktop.spec`. Extract the whole folder. Both entry points share `_internal` and cannot run as standalone files:
 
-`launcher.py` dispatches the packaged build into two user-facing paths:
-
-- `tuner.py` for real hardware tuning
-- `simulator.py` for the local simulation / TUI
-
-The current release strategy is designed for end users:
-
-- Source code stays for developers
-- The `exe` is for users who want to run directly
+- `llm-pid-tuner-desktop.exe` opens the native workbench (`desktop_main.pyw`).
+- `llm-pid-tuner.exe` runs the console launcher (`launcher.py`). It defaults to the desktop. Use `sim` for simulation, `tune COM5` for serial tuning or `--tui` for the terminal menu.
 
 ## 8. Recommended Maintenance Principles
 
@@ -235,4 +228,4 @@ If you are handing this project to someone unfamiliar with Python, PID, or seria
 - [README.md](README.md)
 - [RELEASE_NOTES.md](RELEASE_NOTES.md)
 
-Both documents are written in the order: download the exe first, then configure, then connect hardware.
+Both documents are written in the order: download and extract the ZIP first, then configure, then connect hardware.

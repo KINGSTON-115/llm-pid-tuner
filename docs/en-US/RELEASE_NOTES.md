@@ -1,3 +1,17 @@
+# v2.6.0 — Controller templates and experiment comparison
+
+[Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip) · [Desktop guide](DESKTOP_GUIDE.md)
+
+Extract into a new folder, keep `_internal` and open `llm-pid-tuner-desktop.exe`. Copy your own `config.json` to keep previous settings. The first offline run needs no hardware, Python or API key.
+
+- Preview a 60-second response, try six controller templates or import a JSON formula. Lock parameters and limit each step.
+- Thermal simulation screens AI proposals locally before the next measured round. Repeated invalid responses pause calls. Export decisions and usage as JSON.
+- Compare CSV runs and templates, or replay three matched cold starts for verified final parameters. Model evaluation defaults to an offline baseline.
+- Check serial telemetry without writing gains. Hardware and Simulink use their own readings, not thermal predictions. Keep independent protection on physical devices. Stop is not an emergency stop.
+- The Windows build now includes Conda TLS, compression and XML runtime libraries explicitly.
+
+---
+
 # v2.5.0 — Native desktop workbench
 
 Release date: 2026-10-16

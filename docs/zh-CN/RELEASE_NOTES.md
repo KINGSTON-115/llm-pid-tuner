@@ -1,3 +1,17 @@
+# v2.6.0 — 多控制律调参与实验对比
+
+[下载 Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip) · [桌面指南](DESKTOP_GUIDE.md) · [控制器与公式](CONTROLLERS.md)
+
+完整解压到新目录，保留 `_internal`，双击 `llm-pid-tuner-desktop.exe`。升级时只需复制自己的 `config.json`。首次体验无需硬件、Python 或 API Key。
+
+- **先预览再调参**：查看固定参数的 60 秒响应，切换六种控制器模板，或导入 JSON 公式。可锁定参数并限制单轮变化。
+- **减少无效模型调用**：内置热仿真先筛选建议，下一轮再采样验证。连续无效回复会暂停调用，JSON 导出包含决策和用量。
+- **比较实验**：导入 CSV、对照控制器，在最终参数已验证时复验三组冷启动。模型评测默认只运行离线基线。
+- **连接设备**：先只读检查串口，再决定是否调参。串口与 Simulink 使用各自的数据和回读，不套用热仿真预测。真实设备需独立保护，软件停止不等于急停。
+- **Windows 打包**：显式包含 Conda 环境的 TLS、压缩和 XML 运行库，降低未激活 Conda 时的漏包风险。
+
+---
+
 # v2.5.0 — 原生桌面工作台
 
 发布日期：2026-10-16
