@@ -540,3 +540,102 @@ def test_current_run_comparison_and_mode_switch_preserve_offline_choice(app, win
     dialog.reject()
     wait_for(app, lambda: not dialog.isVisible())
     assert window.archive.count == 100 and window.export_button.isEnabled()
+
+
+def test_preview_is_live_local_and_never_exported(window, app):
+    from sim.model import HeatingSimulator
+    samples = window.plot.preview
+    assert len(samples) == 300 and samples[-1]["timestamp"] == 60000
+    assert not window.plot.samples and not window.archive.count and not window.export_button.isEnabled()
+    assert "预览" in window.badge.text() and "60 秒" in window.analysis.toPlainText()
+    with patch("desktop.session.SerialBridge") as device, patch("desktop.session.LLMTuner") as tuner:
+        window.gains["i"].setValue(.3)
+        assert samples != window.plot.preview
+        window.reset_gains.click()
+        assert window.plot.preview == samples
+        window.setpoint.setValue(100)
+        sim = HeatingSimulator(kp=1, ki=.1, kd=.05)
+        sim.set_setpoint(100)
+        for point in window.plot.preview:
+            sim.compute_pid()
+            sim.update()
+            assert point == sim.get_data()
+        assert window.metric_cards[0].value.text() == f"{sim.temp:.2f}"
+        window.preferences.set_language("en")
+        window.preferences.set_theme("dark")
+        assert "preview" in window.badge.text() and "100" in window.analysis.toPlainText()
+        assert window.session is None and not window.archive.count and not window.archive.metrics
+        window.mode.setCurrentIndex(window.mode.findData("hardware"))
+        assert not window.plot.preview and all(m.value.text() == "—" for m in window.metric_cards)
+        assert "preview" not in window.badge.text()
+        window.mode.setCurrentIndex(window.mode.findData("python"))
+        with patch.dict(CONFIG, CONTROLLER_SPEC={"name": "custom"}):
+            window._mode_changed()
+            assert not window.plot.preview and not window.gain_group.isVisible()
+        device.assert_not_called()
+        tuner.assert_not_called()
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_first_screen_and_chart_focus_on_laptop(window, app, language):
+    window.preferences.set_language(language)
+    window.resize(1060, 650)
+    app.processEvents()
+    assert window.control_scroll.verticalScrollBar().maximum() == 0
+    for widget in (window.mode, window.setpoint, window.gains["d"], window.advanced_button, window.start_button):
+        assert not widget.visibleRegion().isEmpty()
+    assert all(not card.icon.isVisible() for card in window.metric_cards)
+    original = window.plot.height()
+    window.focus_chart.click()
+    app.processEvents()
+    assert not window.activity_card.isVisible() and window.plot.height() > original
+    assert window.start_button.isVisible()
+    window.logs_nav.click()
+    app.processEvents()
+    assert window.activity_card.isVisible() and window.tabs.currentWidget() is window.logs
+    assert window.logs_nav.isChecked() and not window.focus_chart.isChecked()
+    window.mode.setCurrentIndex(window.mode.findData("hardware"))
+    app.processEvents()
+    assert not window.probe_button.visibleRegion().isEmpty()
+    assert not window.gain_group.isVisible()
+
+
+def test_history_highlights_preserve_real_data_and_reset_on_restart(app, window):
+    window.samples.setValue(50)
+    window.rounds.setValue(2)
+    window.speed.setCurrentIndex(window.speed.findData(50))
+    window.local_search.setChecked(False)
+    window.start_session()
+    assert not window.plot.preview and not window.start_button.isVisible()
+    assert window.pause_button.isVisible() and window.stop_button.isVisible()
+    assert window.apply_setpoint.isVisible() and not window.gain_group.isVisible()
+    wait_for(app, lambda: window.session is None)
+    assert not window.plot.preview and not window.apply_setpoint.isVisible()
+    previous = list(window.plot.samples)
+    assert [s["round"] for s in previous] == [1] * 50 + [2] * 50
+    window.history_nav.click()
+    window.table.selectRow(1)
+    assert window.plot.selected_round == 2 and "第 2 轮" in window.sample_label.text()
+    window.plot.hover_x = window.plot.width() / 2
+    assert not window.plot.grab().isNull()
+    window.preferences.set_language("en")
+    assert window.plot.selected_round == 2 and "Round 2" in window.sample_label.text()
+    window.range_select.setCurrentIndex(1)
+    window.gains["i"].setValue(.3)
+    assert list(window.plot.samples) == previous and not window.plot.preview
+    window.overview.click()
+    assert window.plot.selected_round is None
+    window.history_nav.click()
+    window.table.selectRow(0)
+    window.start_session()
+    assert window.plot.selected_round is None
+    wait_for(app, lambda: window.session is None)
+    assert window.archive.count == 100 and not window.plot.preview
+
+
+@pytest.mark.parametrize("low,high", [(0., 0.), (-2., -2.), (-1., 0.), (-.02, .01), (0., 200.), (1.e-9, 1.e-7)])
+def test_plot_ticks_cover_the_data(low, high):
+    from desktop.widgets import axis_scale
+    lower, upper, ticks = axis_scale(low, high, 4)
+    assert upper >= high and lower <= low
+    assert upper > lower and 1 <= ticks <= 8
