@@ -299,6 +299,9 @@ class Workbench(QMainWindow):
         self.port_caption = self._label("port")
         form.addRow(self.port_caption, self.port_container)
         self._refresh_ports()
+        self.probe_button = self._button("probe")
+        self.probe_button.clicked.connect(self.check_port)
+        form.addRow(self.probe_button)
         self.setpoint = QDoubleSpinBox()
         self.setpoint.setRange(-1000000, 1000000)
         self.setpoint.setDecimals(2)
@@ -441,11 +444,16 @@ class Workbench(QMainWindow):
         self.elapsed.setText(t("elapsed", time=f"{seconds // 60:02d}:{seconds % 60:02d}"))
 
     def _render_pid(self):
-        formula_parameters = self.archive.result.get("final_parameters")
+        result = self.archive.result
+        formula_parameters = result.get("final_parameters")
+        note = ""
+        if formula_parameters is not None or result.get("final_pid"):
+            verified = result.get("final_parameters_verified" if formula_parameters is not None else "final_pid_verified")
+            note = "\n" + t("evaluated" if verified else "unevaluated")
         if formula_parameters is None and self._last_sample:
             formula_parameters = self._last_sample.get("parameters")
         if formula_parameters is not None:
-            self.current_pid.setText(t("formula_parameters", parameters="  ".join(f"{k}={v:.5g}" for k, v in formula_parameters.items())))
+            self.current_pid.setText(t("formula_parameters", parameters="  ".join(f"{k}={v:.5g}" for k, v in formula_parameters.items())) + note)
             return
         final = self.archive.result.get("final_pid")
         pid = final or self._latest_pid
@@ -458,7 +466,7 @@ class Workbench(QMainWindow):
                 text += "\n" + t("controller2") + " · " + "  ".join(f"K{k} {secondary[k]:.4g}" for k in ("p", "i", "d"))
         else:
             text = t("waiting")
-        self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text))
+        self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text) + note)
         if self._last_sample:
             self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
 
@@ -558,6 +566,7 @@ class Workbench(QMainWindow):
         mode = self.mode.currentData()
         self.port_caption.setVisible(mode == "hardware")
         self.port_container.setVisible(mode == "hardware")
+        self.probe_button.setVisible(mode == "hardware")
         self.speed.setEnabled(mode == "python")
         self.local_search.setEnabled(mode == "python")
         for widget in self.gains.values():
@@ -571,11 +580,27 @@ class Workbench(QMainWindow):
         self.plot.window_seconds = self.range_select.currentData()
         self.plot.update()
 
+    def check_port(self):
+        if self.session is not None:
+            return
+        port = self.port.currentText().strip()
+        if not port or port.upper() == "AUTO":
+            warning(self, t("check_run"), t("invalid_port"))
+            return
+        from desktop.telemetry import TelemetryDialog
+        dialog = TelemetryDialog(self, port, int(CONFIG["BAUD_RATE"]), CONFIG["HARDWARE_PROFILE"])
+        dialog.exec()
+        dialog.deleteLater()
+
     def settings(self):
         if self.session and self.session.running:
             return
+        old_port = CONFIG.get("SERIAL_PORT")
         dialog = SettingsDialog(self)
         dialog.exec()
+        if old_port != CONFIG.get("SERIAL_PORT"):
+            self.port.setCurrentText("")
+            self._refresh_ports()
         dialog.deleteLater()
         self._strategy_changed()
 
@@ -629,7 +654,7 @@ class Workbench(QMainWindow):
         session.start()
 
     def _set_active(self, active):
-        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.rounds,
+        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.rounds,
                        self.samples, self.speed, self.settings_button, self.formula_button, self.local_search, *self.gains.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)

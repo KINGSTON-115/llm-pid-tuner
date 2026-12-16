@@ -152,7 +152,7 @@ class DesktopSession:
                 if not bridge.connect():
                     raise RuntimeError(f"无法连接 {options.port}：{bridge.last_error}")
                 # Hardware PID and setpoint are read from telemetry, never overwritten at connect.
-                env = HardwareEnv(bridge, {"p": 0., "i": 0., "d": 0.}, self.controller)
+                env = HardwareEnv(bridge, {"p": 0., "i": 0., "d": 0.}, self.controller, require_pid_readback=True)
                 bridge.send_profile_command("STATUS")
                 env.prompt_context = build_hardware_prompt_context(options.port, hardware_profile=bridge.hardware_profile)
                 llm_mode = "generic"
@@ -212,6 +212,10 @@ class DesktopSession:
                 env, tuner, llm_mode, self.sink, self.controller,
                 emit_console=False, start_time=start, current_stream_round=stream_round,
             )
+            if options.mode == "hardware" and (env.pending_readback or env.last_collect_issue or env.last_apply_issue):
+                result.update(final_pid_verified=False, final_metrics={}, converged=False)
+                if "final_parameters_verified" in result:
+                    result["final_parameters_verified"] = False
             # Keep the legacy alias aligned with the engine's verified snapshot.
             result["secondary_pid"] = result["final_secondary_pid"]
             result["strategy"] = options.strategy

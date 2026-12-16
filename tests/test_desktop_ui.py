@@ -439,3 +439,33 @@ def test_compact_layout_and_controls_are_usable(app, window, language, theme):
         assert widget.isVisible()
         assert window.rect().contains(widget.mapTo(window, widget.rect().center()))
     assert not window.grab().isNull()
+
+
+def test_passive_demo_and_close_while_listening(app, window):
+    from desktop.telemetry import TelemetryDialog
+    from hw.bridge import SerialBridge
+    assert not window.probe_button.isVisible()
+    window.mode.setCurrentIndex(window.mode.findData("hardware"))
+    assert window.probe_button.isVisible()
+    with patch.object(SerialBridge, "send_command") as send, patch("desktop.session.LLMTuner") as tuner:
+        dialog = TelemetryDialog(window, "DEMO", 115200, "generic_serial_csv")
+        dialog.show()
+        wait_for(app, lambda: dialog.close_button.text() == "确定")
+        assert "PID" in dialog.status.text() and "Kp" in dialog.details.text()
+        dialog.close()
+        other = TelemetryDialog(window, "DEMO", 115200, "generic_serial_csv")
+        other.show()
+        other.reject()
+        wait_for(app, lambda: not other.isVisible())
+        assert not other.worker.isRunning()
+        send.assert_not_called()
+        tuner.assert_not_called()
+
+
+def test_final_parameters_are_not_silently_assumed_verified(app, window):
+    window._event({"type": "session_finished", "result": {"final_pid": {"p": 1, "i": 0, "d": 0},
+                                                         "final_pid_verified": False}})
+    assert "未验证" in window.current_pid.text()
+    window._event({"type": "session_finished", "result": {"final_parameters": {"gain": 1},
+                                                         "final_parameters_verified": True}})
+    assert "已采样评估" in window.current_pid.text()

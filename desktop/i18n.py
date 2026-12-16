@@ -7,6 +7,22 @@ from core.i18n import get_language
 
 # One entry owns both languages; identifiers and exported data remain language neutral.
 TEXT = {
+    "probe": ("只读检测串口", "Check telemetry"),
+    "probe_demo": ("DEMO 虚拟串口 · 非真实设备", "DEMO · Simulated device"),
+    "probe_listening": ("正在监听，约 4 秒…", "Listening for up to 4 seconds…"),
+    "probe_note": ("不发送指令，不调用 AI。打开串口可能使部分开发板复位。能读到参数不代表已验证写入。", "No commands or AI calls. Opening a port may reset some boards. Reading gains does not verify writes."),
+    "probe_open_failed": ("无法打开串口。请检查端口号和驱动，并关闭其他串口监视器。", "Cannot open port. Check the port and driver, and close other serial monitors."),
+    "probe_failed": ("检测中断。请检查连接后重试。", "Check interrupted. Check the connection and try again."),
+    "probe_quiet": ("端口已打开，未收到数据。请检查波特率、接线和固件是否主动上报。", "Port open, no data. Check baud rate, wiring and whether firmware streams automatically."),
+    "probe_bad_csv": ("收到数据，但不是有效 CSV。请检查波特率和每行格式：时间戳,目标值,实测值,PWM,误差,P,I,D。", "No valid CSV. Check baud rate and row format: timestamp,setpoint,input,pwm,error,p,i,d."),
+    "probe_bad_format": ("收到数据但无法解析，请核对硬件协议与波特率。", "Cannot parse data. Check the device protocol and baud rate."),
+    "probe_partial": ("能读取曲线，但 PID 上报不完整。自动调参需要每行第 6–8 列为 P、I、D。", "Telemetry received, but gains are missing. Auto-tuning needs P, I and D in columns 6–8 on every row."),
+    "probe_data": ("已读取遥测数据，未检查参数回读。", "Telemetry received. Gain read-back was not checked."),
+    "probe_pid": ("已读取曲线数据和 PID 参数", "Telemetry and reported gains received"),
+    "probe_counts": ("已解析 {valid} / {total} 条数据", "Parsed {valid} of {total} messages"),
+    "probe_values": ("目标 {sp:.5g}    实测 {pv:.5g}", "Target {sp:.5g}    Measured {pv:.5g}"),
+    "evaluated": ("已采样评估，不代表达标", "Evaluated · not a pass guarantee"),
+    "unevaluated": ("未验证，请勿直接采用", "Unverified · check before use"),
     "formula_title": ("自定义控制公式", "Custom controller formula"),
     "formula_hint": ("可先输入公式识别符号，再用 JSON 声明参数范围。Python 仿真执行公式；外部设备需绑定已有参数。清空并保存后使用标准 PID。", "Inspect raw equations first, then declare parameter bounds in JSON. Python simulation executes the formula; external devices need existing parameter bindings. Clear and save to use standard PID."),
     "formula_example": ("填入示例", "Use example"),
@@ -154,6 +170,9 @@ class Bindings:
 
 # Exact built-in runtime messages. Arbitrary provider/model text stays verbatim.
 RUNTIME = [
+    ("未确认 PID 回读。请检查固件是否处理 SET，并上报实际参数。", "PID read-back not confirmed. Check firmware SET handling and reported gains."),
+    ("PID 回读不完整。请在每行 CSV 上报 p,i,d（双环还需 p2,i2,d2）。", "Missing PID read-back. Report p,i,d on every CSV frame (p2,i2,d2 for dual PID)."),
+    ("采样时 PID 发生变化，请检查其他调参工具和固件。", "Reported PID changed during sampling. Check other writers and firmware."),
     ("正在准备调参环境…", "Preparing the tuning environment…"),
     ("已停止调参。", "Tuning stopped by user."),
     ("低误差收敛。", "Converged with low error."),
