@@ -5,14 +5,14 @@ It shares the existing tuning engine, PID guardrails, rollback and convergence c
 
 ## Run
 
-**Windows portable build:** download `llm-pid-tuner-v2.5.0-windows-x64.zip` from the
-[v2.5.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0), extract the entire folder,
+**Windows portable build:** download `llm-pid-tuner-v2.6.0-windows-x64.zip` from the
+[v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0), extract the entire folder,
 and open `llm-pid-tuner-desktop.exe`. Python is not required. Keep `_internal` beside the EXEs.
 The included `llm-pid-tuner.exe` supports terminal commands. Copy your old `config.json` into the new folder
 to retain settings when upgrading; personal config files and credentials are not included in the release.
 
 Use **Python 3.10+**:
-check out the `v2.5.0` tag or a newer `dev` revision; source on `main` can lag behind release tags.
+check out the `v2.6.0` tag or a newer `dev` revision; source on `main` can lag behind release tags.
 
 ```powershell
 python -m pip install -r requirements-desktop.txt
@@ -53,14 +53,25 @@ setpoint and control output; hover to inspect values. The analysis panel explain
 and round history shows errors, overshoot and stability. Advanced settings default to 12 rounds,
 100 samples per round and 10× simulation speed. Speed changes pacing, not the simulation time step.
 
-Use Connection Settings to configure the model API, serial protocol or Simulink paths.
+## Try another controller
+
+In **Thermal simulation**, open **Classic PID** and try Incremental PID, Anti-windup PID, Filtered D, Feedforward PID or first-order LADRC. Choose **Edit** to change initial values, bounds, step limits and locks. Select **JSON** to import a formula. The Windows ZIP includes `examples/controllers/cascaded_thermal.json`. [Detailed formula guide in Chinese](../zh-CN/CONTROLLERS.md)
+
+- Before the first run, the 60-second preview uses fixed parameters. It does not call an API or record samples.
+- In AI mode, the local heat model screens proposals before applying them. After repeated errors the app pauses requests and switches to local search. No MCP server is required.
+- Once the final parameters have been sampled, open **Compare runs → Replay** to compare three matched cold starts. Gains restored at the end may still be unverified. Test again before using them.
+- To compare existing data, open a desktop CSV in **Compare runs** or import a UTF-8 CSV with `timestamp_ms,setpoint,input`. Use `time_s` instead for seconds.
+
+## Connect a model or device
+
+Use **Connections** to configure the model API, serial protocol or Simulink paths.
 Only edited fields are saved; unknown config keys are preserved. API keys are masked in the UI but
 stored in the existing local JSON config, not an encrypted credential store. Environment overrides
 are reapplied on the next launch. AI mode uses the project's existing provider clients.
 Existing OrcaRouter credentials and model selections are reused. Configure login and catalog selection
 through `python tuner.py --orcarouter-settings`; the desktop keeps those provider fields read-only.
 
-- **Hardware:** select an explicit serial port, or `DEMO` for the virtual device. Initial PID and
+- **Hardware:** select an explicit serial port, or `DEMO` for the virtual device. Use **Check telemetry** to inspect readings without writing gains. Actual tuning writes to the device; supervise it and keep independent limits and a power cutoff. Initial PID and
   setpoint are read from telemetry; connecting does not overwrite them. AI tuning applies subsequent
   adjustments. The read-only MSPM0 DataVision profile is not supported for desktop tuning.
 - **Simulink:** requires a local MATLAB Engine installation and a configured model/output signal.

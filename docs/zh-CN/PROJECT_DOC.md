@@ -132,7 +132,8 @@
 8. 建议先经过 `pid_safety.py` 的护栏与校验
 9. 程序把新 PID 发回设备，进入下一轮
 10. 如果结果恶化，优先回退到历史最佳结果
-11. 如果结果已经够好，则提前停止
+11. 如果结果已经够好，先保持当前 PID 进入观察轮
+12. 连续稳定达到 `REQUIRED_STABLE_ROUNDS` 后提前停止，默认 3 轮
 
 ## 4. 配置来源与优先级
 
@@ -170,6 +171,16 @@ timestamp_ms,setpoint,input,pwm,error,p,i,d
 
 如果你的硬件协议和这个不一致，优先建议从 `firmware.cpp` 同步，而不是在上位机里临时打补丁。
 
+硬件模式还支持通过 `HARDWARE_PROFILE` 选择内置协议适配器：
+
+- `generic_serial_csv`：默认值，继续使用上面的 CSV 协议。
+- `stm32f407_openmv`：适配 STM32F407 + OpenMV 文本遥测，包括 `Status:` 快照、`T:x,y` 和 `N`。
+- `mspm0_datavision`：适配 MSPM0 DataVision 二进制遥测帧。当前为只读遥测模式，在确认写回协议前不会向硬件发送 PID 参数。
+
+如果没有特殊硬件协议需求，请保持 `HARDWARE_PROFILE=generic_serial_csv`，这样原有使用方式不变。
+
+TUI 运行时支持按 `t` 修改目标值。对默认 `generic_serial_csv` 协议，上位机会发送 `SETPOINT:<value>`，示例 `firmware.cpp` 会据此更新目标值；只读 profile 不会执行 setpoint 写回。
+
 ## 6. 关键设计取向
 
 ### 6.1 优先可用，而不是盲目激进
@@ -194,21 +205,14 @@ LLM 的建议很有价值，但模型输出可能不稳定，因此需要：
 在真实控制里，很多时候系统已经满足需求。
 继续追求极小误差，可能反而带来更大风险。
 
-因此运行时加入了提前停止和稳定轮次判断。
+因此运行时加入了提前停止和稳定轮次判断。当前逻辑不是“单轮达标立刻结束”，而是先用 `GOOD_ENOUGH_AVG_ERROR`、`GOOD_ENOUGH_STEADY_STATE_ERROR` 和 `GOOD_ENOUGH_OVERSHOOT` 判断本轮是否够好；够好后保持当前 PID 继续观察，不再请求 LLM 给出新参数。连续 `REQUIRED_STABLE_ROUNDS` 轮稳定后停止，默认值是 3。如果观察阶段变差，稳定计数会重置，系统回到正常 LLM 调参流程。
 
 ## 7. 打包说明
 
-Windows 可执行文件由 `PyInstaller` 打包生成，入口是 `launcher.py`。
+Windows x64 ZIP 由 PyInstaller 使用 `llm-pid-tuner-desktop.spec` 构建。完整解压，两个入口共享 `_internal`，不能只复制单个 EXE：
 
-`launcher.py` 会在启动时分流到两条路径：
-
-- `tuner.py`：真实硬件调参
-- `simulator.py`：本地仿真 / TUI
-
-当前发布策略更适合面向终端用户：
-
-- 源码保留给开发者
-- `exe` 保留给直接使用者
+- `llm-pid-tuner-desktop.exe`：打开原生工作台（`desktop_main.pyw`）。
+- `llm-pid-tuner.exe`：终端启动器（`launcher.py`）。不带参数打开桌面；使用 `sim` 进入仿真，`tune COM5` 进入串口调参，或用 `--tui` 打开终端菜单。
 
 ## 8. 推荐维护原则
 
@@ -227,4 +231,4 @@ Windows 可执行文件由 `PyInstaller` 打包生成，入口是 `launcher.py`�
 - [README.md](../../README.md)
 - [RELEASE_NOTES.md](RELEASE_NOTES.md)
 
-这两份文档已经按“先下载 exe，再配置，再连接硬件”的顺序写好了。
+这两份文档已经按“先下载并解压 ZIP，再配置，再连接硬件”的顺序写好了。

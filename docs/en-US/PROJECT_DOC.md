@@ -132,7 +132,8 @@ The overall flow is:
 8. Suggestions pass through the guardrails and validation in `pid_safety.py`
 9. The program sends the new PID back to the device and enters the next round
 10. If results deteriorate, roll back to the best historical result
-11. If results are already good enough, stop early
+11. If results are already good enough, keep the current PID values and enter observation rounds
+12. Stop early after `REQUIRED_STABLE_ROUNDS` consecutive stable evaluations, which defaults to 3
 
 ## 4. Configuration Sources and Priority
 
@@ -168,6 +169,16 @@ Field descriptions:
 
 If your hardware protocol differs, the recommended approach is to align your firmware with `firmware.cpp` rather than patching the host-side code.
 
+Hardware mode can also select a built-in protocol adapter through `HARDWARE_PROFILE`:
+
+- `generic_serial_csv`: the default profile, using the CSV protocol above.
+- `stm32f407_openmv`: STM32F407 + OpenMV text telemetry, including `Status:` snapshots, `T:x,y`, and `N`.
+- `mspm0_datavision`: MSPM0 DataVision binary telemetry frames. This profile is read-only for now and does not send PID values back to hardware until a write-back protocol is confirmed.
+
+If you do not need a special hardware protocol, keep `HARDWARE_PROFILE=generic_serial_csv`; the existing workflow stays unchanged.
+
+In TUI mode, press `t` to change the runtime setpoint. For the default `generic_serial_csv` protocol, the host sends `SETPOINT:<value>`, and the example `firmware.cpp` updates its target accordingly; read-only profiles do not perform setpoint write-back.
+
 ## 6. Key Design Principles
 
 ### 6.1 Prefer usability over aggression
@@ -191,21 +202,14 @@ LLM suggestions are valuable, but model output can be unstable. That is why the 
 
 In real control applications, the system often already meets the requirement. Continuing to minimize error can introduce more risk than benefit.
 
-This is why early stopping and stable-round counting are built into the runtime.
+This is why early stopping and stable-round counting are built into the runtime. The current behavior is not "one good round and immediately stop": the runtime first checks `GOOD_ENOUGH_AVG_ERROR`, `GOOD_ENOUGH_STEADY_STATE_ERROR`, and `GOOD_ENOUGH_OVERSHOOT`; once a round is good enough, it keeps the current PID values and observes subsequent rounds instead of requesting a new LLM suggestion. It stops after `REQUIRED_STABLE_ROUNDS` consecutive stable evaluations, which defaults to 3. If the response gets worse during observation, the stable counter resets and normal LLM tuning resumes.
 
 ## 7. Packaging Notes
 
-The Windows executable is built with `PyInstaller`, with `launcher.py` as the entry point.
+PyInstaller builds the Windows x64 ZIP using `llm-pid-tuner-desktop.spec`. Extract the whole folder. Both entry points share `_internal` and cannot run as standalone files:
 
-`launcher.py` dispatches the packaged build into two user-facing paths:
-
-- `tuner.py` for real hardware tuning
-- `simulator.py` for the local simulation / TUI
-
-The current release strategy is designed for end users:
-
-- Source code stays for developers
-- The `exe` is for users who want to run directly
+- `llm-pid-tuner-desktop.exe` opens the native workbench (`desktop_main.pyw`).
+- `llm-pid-tuner.exe` runs the console launcher (`launcher.py`). It defaults to the desktop. Use `sim` for simulation, `tune COM5` for serial tuning or `--tui` for the terminal menu.
 
 ## 8. Recommended Maintenance Principles
 
@@ -224,4 +228,4 @@ If you are handing this project to someone unfamiliar with Python, PID, or seria
 - [README.md](README.md)
 - [RELEASE_NOTES.md](RELEASE_NOTES.md)
 
-Both documents are written in the order: download the exe first, then configure, then connect hardware.
+Both documents are written in the order: download and extract the ZIP first, then configure, then connect hardware.
