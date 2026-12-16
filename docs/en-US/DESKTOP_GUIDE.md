@@ -56,7 +56,8 @@ and round history shows errors, overshoot and stability. Advanced settings defau
 Use Connection Settings to configure the model API, serial protocol or Simulink paths.
 Only edited fields are saved; unknown config keys are preserved. API keys are masked in the UI but
 stored in the existing local JSON config, not an encrypted credential store. Environment overrides
-are reapplied on the next launch. AI mode uses the project's existing provider clients.
+are reapplied on the next launch. AI mode uses the project's existing provider clients, including a built-in Nodecode
+option that pre-fills `https://api.nodecode.ai/v1` and `nodecode-cyber-v1`.
 Existing OrcaRouter credentials and model selections are reused. Configure login and catalog selection
 through `python tuner.py --orcarouter-settings`; the desktop keeps those provider fields read-only.
 

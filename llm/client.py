@@ -11,7 +11,7 @@ import traceback
 from typing import Any, Callable, Dict, List, Optional
 
 from core.console import append_console_log
-from llm import orcarouter
+from llm import nodecode, orcarouter
 from llm.prompts import SYSTEM_PROMPT, build_user_prompt, get_system_prompt
 from llm.response_parser import parse_json_response
 from llm.stream_formatter import JSONStreamFormatter
@@ -42,8 +42,11 @@ class LLMTuner:
         # selection, then reuse the unchanged OpenAI-compatible transport.
         self.orcarouter: Optional[orcarouter.OrcaRouterCredential] = None
         self.orcarouter_origins: Optional[orcarouter.OrcaRouterOrigins] = None
+        self.is_nodecode: bool = False
         if orcarouter.is_orcarouter_provider(self.provider_choice):
             self._configure_orcarouter()
+        elif nodecode.is_nodecode_provider(self.provider_choice):
+            self._configure_nodecode()
         self.provider = self._resolve_transport()
         self.timeout = timeout
         self.debug_output = debug_output
@@ -92,6 +95,22 @@ class LLMTuner:
         self.api_key = record.api_key
         # Inference always uses the API origin, never the auth origin.
         self.base_url = origins.api_base
+        self.provider_choice = "openai"
+
+    def _configure_nodecode(self) -> None:
+        """Resolve Nodecode defaults and credentials onto OpenAI-compatible transport."""
+        from core.config import CONFIG
+
+        api_key = nodecode.effective_api_key(CONFIG, explicit_key=self.api_key)
+        if not api_key:
+            raise nodecode.NodecodeError(
+                "Nodecode is selected but no API key is configured. "
+                "Set NODECODE_API_KEY or LLM_API_KEY (keys start with sk-nc-)."
+            )
+        self.is_nodecode = True
+        self.api_key = api_key
+        self.base_url = nodecode.resolve_base_url(CONFIG, explicit_base_url=self.base_url)
+        self.model = nodecode.resolve_model(CONFIG, explicit_model=self.model)
         self.provider_choice = "openai"
 
     def _initialize_provider(self) -> BaseLLMProvider:
@@ -196,6 +215,10 @@ class LLMTuner:
                         "OrcaRouter rejected the key (HTTP 401). Reconnect in settings or paste a new key.",
                         generation=self.orcarouter.generation,
                     ) from None
+                if self.is_nodecode and status == 401:
+                    raise nodecode.NodecodeAuthError(
+                        "Nodecode rejected the API key (HTTP 401). Check NODECODE_API_KEY or LLM_API_KEY."
+                    ) from None
                 last_exception = exc
                 if attempt < max_retries - 1:
                     self._emit_log(
@@ -283,7 +306,7 @@ class LLMTuner:
         try:
             invoke()
         except Exception as sdk_error:
-            if self.orcarouter is not None and getattr(sdk_error, "status_code", None) == 401:
+            if (self.orcarouter is not None or self.is_nodecode) and getattr(sdk_error, "status_code", None) == 401:
                 raise
             if self.use_sdk:
                 self._emit_log(

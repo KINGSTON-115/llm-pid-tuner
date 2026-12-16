@@ -580,7 +580,8 @@ class Workbench(QMainWindow):
         elif mode == "simulink":
             text = t("simulink_hint")
         else:
-            text = t("offline_hint") if self.strategy.currentData() == "offline" else t("ai_hint", model=CONFIG.get("LLM_MODEL_NAME", ""))
+            from llm.nodecode import effective_model
+            text = t("offline_hint") if self.strategy.currentData() == "offline" else t("ai_hint", model=effective_model(CONFIG))
         self.mode_hint.setText(text)
         if self._analysis_event["type"] == "empty":
             self._show_status({"hardware": "hardware_hint", "simulink": "simulink_hint"}.get(mode, "ready_hint"))
@@ -723,7 +724,7 @@ class Workbench(QMainWindow):
 
     def _safe_text(self, text):
         message = str(text)
-        for field in ("LLM_API_KEY", "ORCAROUTER_API_KEY"):
+        for field in ("LLM_API_KEY", "ORCAROUTER_API_KEY", "NODECODE_API_KEY"):
             key = str(CONFIG.get(field, ""))
             if key:
                 message = message.replace(key, "••••")

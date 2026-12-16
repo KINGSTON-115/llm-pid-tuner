@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from core.buffer import AdvancedDataBuffer
 from core.config import CONFIG
+from llm.nodecode import effective_model
 from core.env import controller_requests_abort
 from core.local_search import rank_candidates, compact_predictions, parameter_signature
 from core.tuning_loop import publish_round_metrics
@@ -220,7 +221,7 @@ def run_formula_tuning(env, tuner, mode, event_sink=None, controller=None,
     verified = actual is not None and last_parameters is not None and actual == last_parameters
     if reason not in {"error", "stopped_by_user"}:
         lifecycle("completed", "Measured controller verification completed." if reason == "stable_rounds_reached" else "Reached maximum tuning rounds.")
-    return dict(elapsed_sec=time.time() - started, provider=CONFIG["LLM_PROVIDER"], model=CONFIG["LLM_MODEL_NAME"],
+    return dict(elapsed_sec=time.time() - started, provider=CONFIG["LLM_PROVIDER"], model=effective_model(CONFIG),
                 controller_kind="formula", controller_formula=formula.describe(), final_parameters=actual, evaluated_parameters=last_parameters,
                 final_parameters_verified=verified, final_pid=None, final_secondary_pid=None,
                 final_pid_verified=False, final_metrics=last_metrics if verified else {}, evaluated_metrics=last_metrics,

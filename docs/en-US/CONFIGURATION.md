@@ -38,6 +38,7 @@ For an OpenAI-compatible service, enter its endpoint, an available model ID, and
 | Ollama | `openai` | `http://localhost:11434/v1` |
 | LM Studio | `openai` | `http://localhost:1234/v1` |
 | OrcaRouter | `orcarouter` / `orcarouter_oauth` | Use the settings entry below |
+| [Nodecode](https://nodecode.ai/docs/cyber) | `nodecode` | `https://api.nodecode.ai/v1` (default) |
 
 Choose model IDs from your service's actual catalog. Start Ollama / LM Studio before
 connecting, and configure authentication as required by that local service.
@@ -76,6 +77,26 @@ falls back to the bundled catalog. For a self-hosted deployment, `ORCAROUTER_BAS
 sets a shared base; `ORCAROUTER_AUTH_BASE_URL` and `ORCAROUTER_API_BASE_URL` take precedence
 for authentication and inference respectively. Defaults are `https://www.orcarouter.ai`
 for authentication and `https://api.orcarouter.ai/v1` for inference. Remote origins require HTTPS.
+
+### Nodecode
+
+[Nodecode](https://nodecode.ai/docs/cyber) provides an OpenAI-compatible API
+(default base URL `https://api.nodecode.ai/v1`, default model `nodecode-cyber-v1`).
+Create an API key (`sk-nc-...`) in the [Nodecode dashboard](https://nodecode.ai/account/keys)
+and configure `config.json` or environment variables:
+
+```json
+{
+  "LLM_PROVIDER": "nodecode",
+  "LLM_MODEL_NAME": "nodecode-cyber-v1",
+  "NODECODE_API_KEY": "sk-nc-your-key"
+}
+```
+
+You can also pass `NODECODE_API_KEY` as an environment variable, or select **Nodecode**
+under **Protocol** in desktop **Connection settings** and enter the API key there.
+`LLM_API_BASE_URL` (or `NODECODE_API_BASE_URL`) is optional and defaults to
+`https://api.nodecode.ai/v1`.
 
 ## Serial hardware
 

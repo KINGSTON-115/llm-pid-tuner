@@ -35,6 +35,7 @@
 | Ollama | `openai` | `http://localhost:11434/v1` |
 | LM Studio | `openai` | `http://localhost:1234/v1` |
 | OrcaRouter | `orcarouter` / `orcarouter_oauth` | 通过下方设置入口配置 |
+| [Nodecode](https://nodecode.ai/docs/cyber) | `nodecode` | `https://api.nodecode.ai/v1`（默认） |
 
 模型 ID 以服务商或本地服务实际提供的列表为准。使用 Ollama / LM Studio 时先启动模型服务，
 认证按本地服务要求设置。Claude 中转走兼容协议时，不要选原生 `anthropic`。
@@ -69,6 +70,25 @@ Windows 发布包运行：
 自建部署可使用 `ORCAROUTER_BASE_URL`，或优先级更高的 `ORCAROUTER_AUTH_BASE_URL`
 和 `ORCAROUTER_API_BASE_URL` 分别设置认证与推理地址。默认认证地址为
 `https://www.orcarouter.ai`，推理地址为 `https://api.orcarouter.ai/v1`；非回环地址要求 HTTPS。
+
+### Nodecode
+
+[Nodecode](https://nodecode.ai/docs/cyber) 提供 OpenAI 兼容接口（默认地址
+`https://api.nodecode.ai/v1`，默认模型 `nodecode-cyber-v1`）。在
+[Nodecode 控制台](https://nodecode.ai/account/keys) 获取 API Key（`sk-nc-...`）后，
+写入 `config.json` 或通过环境变量提供：
+
+```json
+{
+  "LLM_PROVIDER": "nodecode",
+  "LLM_MODEL_NAME": "nodecode-cyber-v1",
+  "NODECODE_API_KEY": "sk-nc-your-key"
+}
+```
+
+也可以直接设置环境变量 `NODECODE_API_KEY`，或在桌面版“连接设置”中将“接口协议”选择为
+**Nodecode** 并填写 API Key。`LLM_API_BASE_URL`（或 `NODECODE_API_BASE_URL`）可留空，
+默认使用 `https://api.nodecode.ai/v1`。
 
 ## 串口硬件
 

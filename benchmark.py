@@ -20,6 +20,10 @@ from core.i18n import tr
 from core.adapters import PythonSimEnv
 from core.tuning_engine import run_tuning_engine
 from llm.client import LLMTuner
+from llm.nodecode import (
+    effective_api_key as nodecode_effective_api_key,
+    is_nodecode_provider,
+)
 from llm.usage import usage_summary
 from sim.model import HeatingSimulator, SETPOINT
 from sim.prompt_context import build_python_sim_prompt_context
@@ -30,7 +34,10 @@ DEFAULT_CASES = ("baseline", "fallback", "local", "llm", "hybrid")
 
 
 def create_llm_tuner() -> LLMTuner:
-    api_key = CONFIG["LLM_API_KEY"]
+    if is_nodecode_provider(CONFIG.get("LLM_PROVIDER")):
+        api_key = nodecode_effective_api_key(CONFIG)
+    else:
+        api_key = CONFIG["LLM_API_KEY"]
     if not api_key or api_key == "your-api-key-here":
         raise RuntimeError(
             tr(
