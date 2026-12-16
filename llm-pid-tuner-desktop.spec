@@ -15,7 +15,7 @@ a = Analysis(
     ["desktop_main.pyw", "launcher.py"],
     pathex=[], binaries=binaries,
     datas=copy_metadata("PySide6_Essentials") + copy_metadata("shiboken6") + qt_copy,
-    hiddenimports=["serial.tools.list_ports"],
+    hiddenimports=["serial.tools.list_ports", "skills.pid-tuning.scripts.pid_lab"],
     hookspath=[], hooksconfig={}, runtime_hooks=[],
     excludes=["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick"],
     noarchive=False,
