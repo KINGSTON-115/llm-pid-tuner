@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import CONFIG
+from core.controller_catalog import TEMPLATE_IDS, template
+from core.controller_formula import ControllerFormula
 from desktop.session import DesktopSession, RunOptions, SessionArchive
 from desktop.settings import SettingsDialog, warning
 from desktop.widgets import MetricCard, ResponsePlot, card, label, line_icon
@@ -346,6 +348,29 @@ class Workbench(QMainWindow):
         self.apply_setpoint.setEnabled(False)
         self.apply_setpoint.hide()
         form.addRow(self.apply_setpoint)
+        self._presets = {}
+        self._saved_formula = CONFIG.get("CONTROLLER_SPEC")
+        self.law = QComboBox()
+        self.copy.bind(self.law.setAccessibleName, "law_selector")
+        self._choices(self.law, [("law_" + k, k) for k in (*TEMPLATE_IDS, "custom")])
+        if self._saved_formula:
+            self.law.setCurrentIndex(self.law.findData("custom"))
+        self._last_law = self.law.currentIndex()
+        self.law.currentIndexChanged.connect(self._law_changed)
+        self.edit_parameters = self._button("law_edit")
+        self.edit_parameters.clicked.connect(self._parameter_sheet)
+        self.formula_button = QPushButton("JSON")
+        self.copy.bind(self.formula_button.setToolTip, "formula_title")
+        self.copy.bind(self.formula_button.setAccessibleName, "formula_title")
+        self.formula_button.clicked.connect(self.edit_formula)
+        law_row = QHBoxLayout()
+        law_row.setSpacing(6)
+        law_row.addWidget(self.law, 1)
+        law_row.addWidget(self.edit_parameters)
+        law_row.addWidget(self.formula_button)
+        form.addRow(law_row)
+        self.law_hint = label("", "muted", True)
+        form.addRow(self.law_hint)
         self.gain_group = QWidget()
         gain_layout = QVBoxLayout(self.gain_group)
         gain_layout.setContentsMargins(0, 2, 0, 0)
@@ -382,9 +407,6 @@ class Workbench(QMainWindow):
         self.current_pid.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.current_pid.hide()
         form.addRow(self.current_pid)
-        self.formula_button = self._button("formula_title")
-        self.formula_button.clicked.connect(self.edit_formula)
-        form.addRow(self.formula_button)
         self.advanced_button = self._button("advanced")
         self.advanced_button.setCheckable(True)
         form.addRow(self.advanced_button)
@@ -414,7 +436,9 @@ class Workbench(QMainWindow):
         advanced_form.addRow(self.speed_caption, self.speed)
         self.local_search = QCheckBox()
         self.copy.bind(self.local_search.setText, "local_search")
-        self.local_search.setChecked(bool(CONFIG.get("LOCAL_SEARCH_ENABLED", True)))
+        self._screening = {"offline": bool(CONFIG.get("LOCAL_SEARCH_ENABLED", False)), "ai": True}
+        self.local_search.setChecked(self._screening["offline"])
+        self.local_search.clicked.connect(self._remember_screening)
         advanced_form.addRow(self.local_search)
         self.run_summary = label("", "muted", True)
         form.addRow(self.run_summary)
@@ -574,7 +598,7 @@ class Workbench(QMainWindow):
         if self.archive.count > 6000:
             summary += t("plot_limit")
         if self.plot.preview:
-            summary = t("preview_source")
+            summary = t("law_preview" if self._spec() else "preview_source")
         elif self.plot.selected_round is not None:
             selected = self.plot.selected_round
             visible = any(sample.get("round") == selected for sample in self.plot.visible_samples())
@@ -593,6 +617,9 @@ class Workbench(QMainWindow):
             verified = result.get("final_pid_verified")
         else:
             return ""
+        if result.get("replay"):
+            verdict = t("law_pass" if result["replay"]["recommended"] else "law_fail")
+            return t("law_verdict", status=verdict)
         return t("evaluated" if verified else "unevaluated")
 
     def _render_pid(self):
@@ -601,6 +628,8 @@ class Workbench(QMainWindow):
         self.current_pid.setVisible(bool(self._last_sample or note))
         if note:
             note = "\n" + note
+        if self._last_sample:
+            self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
         if formula_parameters is None and self._last_sample:
             formula_parameters = self._last_sample.get("parameters")
         if formula_parameters is not None:
@@ -618,11 +647,13 @@ class Workbench(QMainWindow):
         else:
             text = t("waiting")
         self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text) + note)
-        if self._last_sample:
-            self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
 
     def _decision_text(self, event):
         heading = t("decision", round=event["round"], action=token(event.get("action", "")))
+        if event.get("source") in {"model", "local", "hold"}:
+            heading += "  ·  " + t("law_source_" + event["source"])
+        if event.get("changes"):
+            heading += "  ·  " + "  ".join(f"{k}={v:.5g}" for k, v in event["changes"].items())
         # Only built-in offline/fallback summaries go through the known-copy translator.
         raw = event.get("analysis_summary", "")
         summary = runtime(raw) if event.get("fallback_used") else raw
@@ -639,11 +670,18 @@ class Workbench(QMainWindow):
                 message = t("simulink_hint")
             elif self.plot.preview and self.strategy.currentData() == "offline":
                 last = self.plot.preview[-1]
-                message = t("preview_readout", target=last["setpoint"], pv=last["input"], error=last["error"]) + "\n\n" + t("preview_guide")
+                message = t("preview_readout", target=last["setpoint"], pv=last["input"], error=last["error"]) + "\n\n" + (t("about_" + self.law.currentData()) if self._spec() else t("preview_guide"))
             elif self.strategy.currentData() == "ai":
                 message = t("ai_hint", model=CONFIG.get("LLM_MODEL_NAME", ""))
             else:
                 message = t("analysis_empty")
+        elif kind == "replay":
+            from desktop.parameters import replay_summary
+            message = replay_summary(self.archive.result)
+            last = event.get("last", {})
+            if last.get("type") == "decision":
+                heading, summary = self._decision_text(last)
+                message += "\n\n" + heading + " · " + summary
         elif kind == "starting":
             message = t("starting_" + event["strategy"])
         elif kind == "decision":
@@ -673,6 +711,7 @@ class Workbench(QMainWindow):
 
     def retranslate(self):
         self.copy.refresh()
+        self._law_hint()
         with QSignalBlocker(self.language_select):
             self.language_select.setCurrentIndex(self.language_select.findData(self.preferences.language))
         self.plot.retranslate()
@@ -707,12 +746,22 @@ class Workbench(QMainWindow):
             self.port.setToolTip(t("scan_error", error=self._port_error))
         self.port.setCurrentText(current if current != "AUTO" else "DEMO")
 
+    def _remember_screening(self, enabled):
+        self._screening[self.strategy.currentData()] = enabled
+
     def _strategy_changed(self):
         if not hasattr(self, "mode_hint"):
             return
         if self.mode.currentData() == "python":
             self._python_strategy = self.strategy.currentIndex()
+            self._update_screening()
         self._update_mode_hint()
+
+    def _update_screening(self):
+        strategy = self.strategy.currentData()
+        required = strategy == "offline" and bool(self._spec())
+        self.local_search.setChecked(required or self._screening[strategy])
+        self.local_search.setEnabled(not required and self.mode.currentData() == "python" and not self.session)
 
     def _update_mode_hint(self):
         mode = self.mode.currentData()
@@ -736,7 +785,12 @@ class Workbench(QMainWindow):
         self.port_caption.setVisible(mode == "hardware")
         self.port_container.setVisible(mode == "hardware")
         self.probe_button.setVisible(mode == "hardware")
-        self.gain_group.setVisible(mode == "python" and not CONFIG.get("CONTROLLER_SPEC"))
+        if CONFIG.get("CONTROLLER_SPEC") != self._saved_formula:
+            self._sync_custom()
+        self.law.setVisible(mode == "python")
+        self.edit_parameters.setVisible(mode == "python")
+        self._law_hint()
+        self.gain_group.setVisible(mode == "python" and not self._spec())
         self._summarize_options()
         self._update_preview()
         self.speed_caption.setVisible(mode == "python")
@@ -745,9 +799,10 @@ class Workbench(QMainWindow):
         self.speed.setEnabled(mode == "python")
         self.local_search.setEnabled(mode == "python")
         for widget in self.gains.values():
-            widget.setEnabled(mode == "python" and not CONFIG.get("CONTROLLER_SPEC"))
+            widget.setEnabled(mode == "python" and not self._spec())
         self.strategy.setCurrentIndex(self._python_strategy if mode == "python" else 1)
         self.strategy.setEnabled(mode == "python")
+        self._update_screening()
         self._update_mode_hint()
 
     def _metric_labels(self):
@@ -767,11 +822,18 @@ class Workbench(QMainWindow):
         if self.session or self._finished or self.archive.count:
             return
         self.plot.preview = []
-        if self.mode.currentData() == "python" and not CONFIG.get("CONTROLLER_SPEC"):
+        if self.mode.currentData() == "python":
             from desktop.preview import preview_response
-            self.plot.preview, metrics = preview_response(
-                self.setpoint.value(), *(self.gains[k].value() for k in "pid"),
-            )
+            try:
+                spec = self._spec()
+                self.plot.preview, metrics = preview_response(
+                    self.setpoint.value(), *(self.gains[k].value() for k in "pid"),
+                    formula=ControllerFormula(spec) if spec else None,
+                )
+            except (ValueError, ArithmeticError, RecursionError) as exc:
+                self.law_hint.setText(str(exc))
+                self.law_hint.show()
+        if self.plot.preview:
             self.metric_cards[0].value.setText(f"{self.plot.preview[-1]['input']:.2f}")
             self._set_round_metrics(metrics)
             if self.setpoint.value() <= 0:
@@ -827,12 +889,78 @@ class Workbench(QMainWindow):
         dialog.deleteLater()
         self._strategy_changed()
 
+    def _spec(self):
+        name = self.law.currentData()
+        if name == "custom" or self.mode.currentData() != "python":
+            return CONFIG.get("CONTROLLER_SPEC") or None
+        if name in self._presets:
+            return self._presets[name]
+        return None if name == "classic" else template(name)
+
+    def _law_hint(self):
+        spec = self._spec()
+        thermal = self.mode.currentData() == "python"
+        self.formula_button.setText("JSON" if thermal else t("formula_title"))
+        self.law_hint.setVisible(bool(spec))
+        if isinstance(spec, dict):
+            fields = spec.get("parameters", {})
+            if isinstance(fields, dict):
+                values = [f"{k}={v.get('value', '?')}" + (" (" + t("law_locked") + ")" if v.get("locked") else "")
+                          for k, v in fields.items() if isinstance(v, dict)]
+                self.law_hint.setText(t("law_value") + " · " + "   ".join(values) if thermal else t("law_custom") + " · " + ", ".join(fields))
+        self.law.setToolTip(t("about_" + self.law.currentData()))
+
+    def _law_changed(self, index):
+        if self.law.currentData() == "custom" and not CONFIG.get("CONTROLLER_SPEC"):
+            with QSignalBlocker(self.law):
+                self.law.setCurrentIndex(self._last_law)
+            self.edit_formula()
+            return
+        self._last_law = index
+        self._mode_changed()
+
+    def _sync_custom(self):
+        self._saved_formula = CONFIG.get("CONTROLLER_SPEC")
+        with QSignalBlocker(self.law):
+            self.law.setCurrentIndex(self.law.findData("custom") if self._saved_formula else 0)
+        self._last_law = self.law.currentIndex()
+
+    def _parameter_sheet(self):
+        from desktop.parameters import ParameterDialog
+        from desktop.settings import save_settings
+        name, spec = self.law.currentData(), self._spec()
+        if not spec:
+            spec = template("classic")
+            for k, widget in self.gains.items():
+                param = spec["parameters"]["K" + k]
+                param.update(value=widget.value(), max=max(param["max"], widget.value()))
+        try:
+            ControllerFormula(spec)
+        except (ValueError, RecursionError):
+            self.edit_formula()
+            return
+        dialog = ParameterDialog(self, name, spec)
+        if dialog.exec():
+            if name == "custom":
+                try:
+                    save_settings({"CONTROLLER_SPEC": dialog.spec})
+                except (ValueError, OSError) as exc:
+                    warning(self, t("save_error"), str(exc))
+            elif name == "classic" and dialog.spec == template("classic"):
+                self._presets.pop(name, None)
+                self._reset_gains()
+            else:
+                self._presets[name] = dialog.spec
+            self._mode_changed()
+        dialog.deleteLater()
+
     def edit_formula(self):
         if self.session is not None:
             return
         from desktop.formula_editor import FormulaEditor
         dialog = FormulaEditor(self)
-        dialog.exec()
+        if dialog.exec():
+            self._sync_custom()
         dialog.deleteLater()
         self._mode_changed()
 
@@ -843,7 +971,7 @@ class Workbench(QMainWindow):
                              setpoint=self.setpoint.value(), **{k: v.value() for k, v in self.gains.items()},
                              rounds=self.rounds.value(), samples=self.samples.value(),
                              speed=self.speed.currentData(), port=self.port.currentText().strip(),
-                             controller_spec=CONFIG.get("CONTROLLER_SPEC") or None,
+                             controller_spec=self._spec(),
                              local_search=self.local_search.isChecked())
         try:
             session = DesktopSession(options)
@@ -880,7 +1008,7 @@ class Workbench(QMainWindow):
 
     def _set_active(self, active):
         for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.compare_button, self.rounds,
-                       self.samples, self.speed, self.settings_button, self.formula_button, self.local_search, *self.gains.values()):
+                       self.samples, self.speed, self.settings_button, self.law, self.edit_parameters, self.formula_button, self.local_search, *self.gains.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)
         self.start_button.setVisible(not active)
@@ -1026,6 +1154,9 @@ class Workbench(QMainWindow):
             self._last_phase = reason or "ended"
             self._render_badge()
             self._render_pid()
+            if self.archive.result.get("replay"):
+                self._analysis_event = {"type": "replay", "last": self._analysis_event}
+                self._render_analysis()
             self._show_status("finished_hint", reason=reason or "ended")
 
     def export(self, kind):

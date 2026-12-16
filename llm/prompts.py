@@ -111,6 +111,18 @@ def get_system_prompt(
     mode: str | None = None,
     prompt_context: Mapping[str, Any] | None = None,
 ) -> str:
+    if (prompt_context or {}).get("thermal_contract"):
+        return (
+            "Tune the given discrete thermal controller. live = continuous measurements; "
+            "forecast = independent 60s cold simulation, NOT measurements. Compare tail error, MAE, "
+            "settle time and PWM variation, keep forecast overshoot (%) within limit. "
+            "bounds=[min,max,max absolute step]; locked values cannot change. delay(x)=previous sample; "
+            "actuator clipped before feedback. Don't repeat failed moves. Give ONE JSON object only: "
+            'choose {"pick":1} from choices, or {"parameters":{"name":value}} using actual unlocked names '
+            'and absolute numeric values, or {"candidates":[{...},{...}]} (up to 3 alternatives), '
+            'or {"tuning_action":"OBSERVE"} to hold. Include analysis_summary, one short sentence in '
+            + ("English." if prompt_context.get("response_language") == "en" else "Simplified Chinese.")
+        )
     resolved_mode = normalize_tuning_mode(mode)
     if (prompt_context or {}).get("controller_formula"):
         import json
@@ -118,7 +130,7 @@ def get_system_prompt(
         return (
             "You tune the supplied controller expression graph using measured evidence. "
             "Follow its actual parameter dependencies and stateful discretization; do not assume PID stages or gain signs. "
-            "Tune only declared parameter names within min/max and max_step. Missing signals are missing evidence; never invent them. "
+            "Tune only unlocked declared parameters within min/max and max_step. Never change locked values. Missing signals are missing evidence; never invent them. "
             "Treat local_predictions as unverified forecasts, measured history as evidence. Respect user constraints and actuator limits. "
             "Return one JSON object: parameters (mapping of declared names to finite numbers), tuning_action "
             "(ADJUST_PARAMETERS or OBSERVE), status (TUNING or DONE), analysis_summary (one short sentence). "
@@ -127,6 +139,18 @@ def get_system_prompt(
             + ("Write analysis_summary in Simplified Chinese." if language == "zh" else "Write analysis_summary in English.")
             + "\nController schema:\n" + json.dumps(prompt_context["controller_formula"], ensure_ascii=False, separators=(",", ":"))
         )
+    if (prompt_context or {}).get("measured_contract"):
+        fields = "controller_1 and controller_2, each containing p,i,d" if _requires_dual_controller_output(prompt_context) else "p,i,d"
+        return "\n".join([
+            "Tune PID using measured data only. Never invent a plant or gains. Compare the last improvement, best and rejected gains. "
+            "Prefer a single conservative change, avoid reversals to rejected settings. Respect overshoot_limit_percent, "
+            "actuator limits and user constraints. If uncertain, hold. No reasoning trace.",
+            ("External device: use small changes; prefer OBSERVE when uncertain." if resolved_mode != "simulink" else
+             "Simulink restarts each round. Ignore placeholder PWM. Account for discrete sample time."),
+            _build_pid_guardrail_section(prompt_context),
+            "Return JSON only: tuning_action=ADJUST_PID with complete absolute numeric " + fields +
+            ", or tuning_action=OBSERVE. Add analysis_summary, one sentence in " +
+            ("English." if prompt_context.get("response_language") == "en" else "Simplified Chinese.")])
     mode_notes = _MODE_NOTES.get(resolved_mode, _MODE_NOTES["generic"])
     guardrail_section = _build_pid_guardrail_section(prompt_context)
     sections = [_BASE_SYSTEM_PROMPT, mode_notes]
@@ -339,6 +363,8 @@ def build_user_prompt(
     tuning_mode: str | None = None,
     prompt_context: Mapping[str, Any] | None = None,
 ) -> str:
+    if (prompt_context or {}).get("thermal_contract"):
+        return prompt_data
     resolved_mode = normalize_tuning_mode(tuning_mode)
     if (prompt_context or {}).get("controller_formula"):
         import json
@@ -365,6 +391,8 @@ def build_user_prompt(
     if preference_block:
         sections.append(preference_block)
 
+    if (prompt_context or {}).get("measured_contract"):
+        return "\n".join(sections)
     sections.append(
         "\n".join(
             [

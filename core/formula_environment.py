@@ -96,6 +96,8 @@ class BoundFormulaEnvironment:
         if self.block_bindings:
             eng = self.environment.bridge._eng
             previous = self._read_blocks()
+            if any(p.locked and parameters.get(k, previous[k]) != previous[k] for k, p in self.controller_formula.parameters.items()):
+                raise RuntimeError("Locked parameter changed; refusing write")
             written = []
             try:
                 for name, value in parameters.items():
@@ -129,7 +131,10 @@ class BoundFormulaEnvironment:
             secondary = dict(secondary) if secondary is not None else None
             for name, value in parameters.items():
                 binding = self.parameter_bindings[name]
-                (secondary if binding.endswith("2") else primary)[binding[0]] = finite(value)
+                gains = secondary if binding.endswith("2") else primary
+                if self.controller_formula.parameters[name].locked and gains[binding[0]] != value:
+                    raise RuntimeError("Locked parameter changed; refusing write")
+                gains[binding[0]] = finite(value)
             self.environment.apply_pid(primary, secondary)
             issue = getattr(self.environment, "last_apply_issue", "")
             if issue:

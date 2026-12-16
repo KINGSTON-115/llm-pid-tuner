@@ -169,6 +169,8 @@ def run_tuning_engine(
     observe_reference: Optional[Dict[str, Any]] = None
     local_streak, local_count = 0, 0
     local_rejected = set()
+    rejected_gains = []
+    measured_only = getattr(env, "measured_only", False) is True
     pending_local = None
     local_target = None
 
@@ -217,6 +219,7 @@ def run_tuning_engine(
         evaluation = evaluate_completed_round(session, dict(session.buffer.current_pid))
         if local_target is not None and evaluation.metrics["setpoint"] != local_target:
             local_rejected.clear()
+            rejected_gains.clear()
             pending_local = None
             local_streak = 0
         local_target = evaluation.metrics["setpoint"]
@@ -235,6 +238,8 @@ def run_tuning_engine(
             _emit_log(event_sink, start_time, "best", best_message)
 
         if evaluation.rollback_pid and not disable_early_exit:
+            if measured_only:
+                rejected_gains.append([dict(evaluation.current_pid)] + ([dict(session.buffer.secondary_pid)] if session.buffer.secondary_pid else []))
             rollback_message = record_rollback_round(
                 session,
                 evaluation,
@@ -365,7 +370,24 @@ def run_tuning_engine(
 
         result = None
         local_enabled = getattr(env, "local_search_enabled", False)
-        if local_enabled and session.buffer.secondary_pid is None:
+        harness = getattr(env, "thermal_harness", None)
+        if harness is not None:
+            def requesting():
+                current_stream_round[0] = round_index
+                _emit_lifecycle(event_sink, start_time, "llm_request", f"Requesting PID for round {round_index}.")
+
+            result = harness.decide(evaluation.current_pid, samples, evaluation.metrics, round_index,
+                                    tuner, requesting, local_rejected)
+            result.update(result.pop("parameters", {}))
+            if result["source"] == "local":
+                local_count += 1
+                pending_local = dict(evaluation.metrics)
+            if harness.calls > session.decision_requests:
+                session.decision_requests = harness.calls
+                usage = _tuner_usage(tuner, usage_start)
+                publish_event(event_sink, "llm_usage", round=round_index,
+                              usage={k: v for k, v in usage.items() if k != "attempts"})
+        elif local_enabled and session.buffer.secondary_pid is None:
             from core.local_search import rank_candidates, pid_bounds, compact_predictions
             preview = getattr(env, "preview_parameters", None)
             if callable(preview):
@@ -386,6 +408,16 @@ def run_tuning_engine(
             _mark_stopped_by_user(session, event_sink, start_time, emit_console)
             break
         if result is None:
+            if measured_only:
+                if tuner.suspended:
+                    session.completed_reason = "error"
+                    _emit_lifecycle(event_sink, start_time, "error", "Model unavailable or repeatedly ineffective. No further writes.")
+                    break
+                prompt_context["measured_gains"] = [dict(evaluation.current_pid)]
+                if session.buffer.secondary_pid:
+                    prompt_context["measured_gains"].append(dict(session.buffer.secondary_pid))
+                prompt_context["rejected_gains"] = rejected_gains[-4:]
+                prompt_context["overshoot_limit_percent"] = session.good_enough_rules["overshoot_threshold"]
             current_stream_round[0] = evaluation.round_index
             _emit_lifecycle(event_sink, start_time, "llm_request", f"Requesting PID for round {evaluation.round_index}.")
             session.decision_requests += 1
@@ -422,7 +454,11 @@ def run_tuning_engine(
         # finalize_decision builds the guardrailed fallback suggestion itself
         # when ``result`` is still empty.
         decision = finalize_decision(session, evaluation, result, limits=pid_limits)
-        publish_decision(event_sink, evaluation.round_index, decision)
+        if harness is not None and result.get("guardrail_notes"):
+            decision.guardrail_notes.extend(result["guardrail_notes"])
+            session.guardrail_count += 1
+        details = {"source": result["source"], "changes": result.get("changes", {})} if harness is not None else {}
+        publish_decision(event_sink, evaluation.round_index, decision, **details)
 
         _console(emit_console, f"\n[Action] {decision.action} -> P={decision.safe_pid['p']}, I={decision.safe_pid['i']}, D={decision.safe_pid['d']}")
         if decision.status == "DONE":

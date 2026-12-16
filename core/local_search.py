@@ -13,9 +13,9 @@ def parameter_signature(parameters):
     return tuple(sorted(parameters.items()))
 
 
-def rank_candidates(current, bounds, preview, *, max_candidates=33, overshoot_limit=1., coordinate_offset=0, project=None, rejected=()):
+def candidate_grid(current, bounds, max_candidates=33, coordinate_offset=0, project=None, rejected=()):
     candidates = [dict(current)]
-    keys = list(current)
+    keys = [k for k in current if not bounds[k].get("locked")]
     if keys:
         coordinate_offset %= len(keys)
         keys = keys[coordinate_offset:] + keys[:coordinate_offset]
@@ -34,6 +34,11 @@ def rank_candidates(current, bounds, preview, *, max_candidates=33, overshoot_li
                 break
         if len(candidates) >= max_candidates:
             break
+    return candidates
+
+
+def rank_candidates(current, bounds, preview, *, max_candidates=33, overshoot_limit=1., coordinate_offset=0, project=None, rejected=()):
+    candidates = candidate_grid(current, bounds, max_candidates, coordinate_offset, project, rejected)
     predictions = []
     for parameters in candidates:
         try:

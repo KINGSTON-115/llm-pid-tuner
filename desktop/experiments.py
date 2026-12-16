@@ -99,3 +99,10 @@ def examples(source, integral=.1):
         context = {"round": "", "parameters": {k: rows[0][k] for k in "pid"}}
         runs.append(_run(source, index, context, samples))
     return runs
+
+
+def thermal_run(title, index, target, parameters, formula=None, seed=0):
+    from desktop.preview import rollout
+    points = rollout(target, parameters, formula, seed)
+    samples = [dict(time_s=p["timestamp"]/1000, setpoint=target, input=p["input"], pwm=p["pwm"]) for p in points]
+    return _run(title, index, {"parameters": parameters, "round": ""}, samples)

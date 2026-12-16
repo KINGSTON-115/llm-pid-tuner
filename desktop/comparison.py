@@ -11,7 +11,9 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.controls import QComboBox
-from desktop.experiments import ImportProblem, examples, read_runs
+from core.controller_catalog import TEMPLATE_IDS, template
+from core.controller_formula import ControllerFormula
+from desktop.experiments import ImportProblem, examples, read_runs, thermal_run
 from desktop.i18n import t
 from desktop.theme import PALETTES
 from desktop.widgets import card, label
@@ -107,6 +109,7 @@ class ComparisonDialog(QDialog):
         self.resize(950, 660)
         self.colors = c = PALETTES[parent.preferences.resolved_theme]
         self.archive = parent.archive
+        self.target = parent.setpoint.value()
         self.reader = None
         self._closing = False
         self._demo = False
@@ -120,7 +123,8 @@ class ComparisonDialog(QDialog):
         bar.addStretch()
         self.actions = []
         for key, action in (("lab_demo", self.demo), ("lab_current", self.current),
-                            ("lab_import", lambda: self.browse(False)), ("lab_add", lambda: self.browse(True))):
+                            ("lab_import", lambda: self.browse(False)), ("lab_add", lambda: self.browse(True)),
+                            ("law_compare", self.controllers), ("law_replay", self.replay)):
             button = QPushButton(t(key))
             button.clicked.connect(action)
             button.setAutoDefault(False)
@@ -211,6 +215,7 @@ class ComparisonDialog(QDialog):
             button.setEnabled(not busy)
         self.actions[1].setEnabled(not busy and bool(self.archive.count))
         self.actions[3].setEnabled(not busy and bool(self.sources[0]))
+        self.actions[5].setEnabled(not busy and bool(self.archive.result.get("replay", {}).get("trials")))
         self.copy_button.setEnabled(not busy and bool(self.plot.runs))
         for choice in self.choices:
             choice.setEnabled(not busy and choice.count() > 0)
@@ -220,6 +225,29 @@ class ComparisonDialog(QDialog):
             self._closing = True
             return  # Release the modal only after the bounded file read finishes.
         super().reject()
+
+    def controllers(self):
+        runs = []
+        for name in TEMPLATE_IDS:
+            formula = ControllerFormula(template(name))
+            runs.append(thermal_run(t("law_" + name), len(runs)+1, self.target, formula.initial_parameters, formula))
+        self._replace(runs)
+        self.note.setText(t("law_compare_note"))
+
+    def replay(self):
+        report = self.archive.result["replay"]
+        spec = self.archive.result.get("controller_formula")
+        if spec:
+            # The export describes bounds, not parameter initializers.
+            spec = {**spec, "output_limits": list(spec["output_limits"]), "parameters": {k: {**p, "value": report["initial"][k]} for k, p in spec["parameters"].items()}}
+        formula = ControllerFormula(spec) if spec else None
+        runs = []
+        for trial in report["trials"]:
+            for title, key in (("law_before", "initial"), ("law_after", "final")):
+                runs.append(thermal_run(f"{t(title)} · seed {trial['seed']}", len(runs)+1, report["target"],
+                                        report[key], formula, trial["seed"]))
+        self._replace(runs)
+        self.choices[1].setCurrentIndex(1)
 
     def demo(self):
         with QSignalBlocker(self.integral):

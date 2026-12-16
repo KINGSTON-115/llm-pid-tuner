@@ -31,7 +31,7 @@ def publish_round_metrics(
 
 
 def publish_decision(
-    event_sink: Optional[QueueEventSink], round_index: int, decision: Any
+    event_sink: Optional[QueueEventSink], round_index: int, decision: Any, **details
 ) -> None:
     publish_event(
         event_sink, EVENT_DECISION,
@@ -40,6 +40,7 @@ def publish_decision(
         analysis_summary=decision.analysis,
         fallback_used=decision.fallback_used,
         guardrail_notes=list(decision.guardrail_notes),
+        **details,
     )
 
 
