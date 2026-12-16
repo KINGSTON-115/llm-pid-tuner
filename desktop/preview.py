@@ -11,7 +11,7 @@ SECONDS = 60
 SEEDS = (11, 29, 47)  # Held out from search and preview.
 
 
-def rollout(target, parameters, formula=None, seed=0, controller=None):
+def rollout(target, parameters, formula=None, seed=0, controller=None, *, cooling_step=None):
     if formula is None:
         sim = HeatingSimulator(kp=parameters['p'], ki=parameters['i'], kd=parameters['d'], random_seed=seed)
     else:
@@ -22,6 +22,8 @@ def rollout(target, parameters, formula=None, seed=0, controller=None):
     for _ in range(round(SECONDS / CONTROL_INTERVAL)):
         if controller_requests_abort(controller):
             raise InterruptedError('Replay cancelled')
+        if cooling_step and sim.step_count == round(cooling_step['time_s'] / CONTROL_INTERVAL):
+            sim.cooling_coeff *= cooling_step['factor']
         sim.compute_pid()
         sim.update()
         points.append(sim.get_data())
@@ -37,8 +39,8 @@ def preview_response(setpoint, kp, ki, kd, formula=None):
     return points, data.calculate_advanced_metrics()
 
 
-def replay_metrics(target, parameters, formula=None, seed=0, controller=None):
-    points = rollout(target, parameters, formula, seed, controller)
+def replay_metrics(target, parameters, formula=None, seed=0, controller=None, *, cooling_step=None):
+    points = rollout(target, parameters, formula, seed, controller, cooling_step=cooling_step)
     # Same time weighting, tail and step-amplitude overshoot as Compare runs.
     samples = [dict(time_s=p['timestamp']/1000, input=p['input'], setpoint=target, pwm=p['pwm']) for p in points]
     m = lab.metrics(samples)
@@ -58,11 +60,12 @@ def regressions(before, after, limit):
     return issues
 
 
-def verify_result(target, initial, final, formula, limit, controller=None):
+def verify_result(target, initial, final, formula, limit, controller=None, *, cooling_step=None):
     """Report holdout evidence separately from continuous measurement verification."""
     trials = []
     for seed in SEEDS:
-        before, after = [replay_metrics(target, values, formula, seed, controller) for values in (initial, final)]
+        before, after = [replay_metrics(target, values, formula, seed, controller, cooling_step=cooling_step)
+                         for values in (initial, final)]
         trials.append(dict(seed=seed, before=before, after=after, issues=regressions(before, after, limit)))
     issues = sorted({issue for trial in trials for issue in trial['issues']})
 

@@ -131,7 +131,7 @@ class SimulationController:
 
 def publish_event(event_sink: QueueEventSink | None, event_type: str, **payload: Any) -> None:
     csv_export_path = str(CONFIG.get("CSV_EXPORT_PATH", "") or "").strip()
-    if csv_export_path:
+    if csv_export_path and getattr(event_sink, "export_csv", True) is not False:
         _CSV_EXPORTER.handle_event(event_type, payload, csv_path=csv_export_path)
     if event_sink is not None:
         event_sink.publish(event_type, **payload)

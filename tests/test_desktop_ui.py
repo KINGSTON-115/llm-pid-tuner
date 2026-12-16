@@ -681,3 +681,64 @@ def test_controller_library_parameters_preview_and_comparison(app, window):
     for run, side in zip(dialog.plot.runs, ('before', 'after')):
         assert run.metrics['mae'] == pytest.approx(window.archive.result['replay']['trials'][0][side]['mae'])
     dialog.deleteLater()
+
+
+def test_benchmark_is_offline_until_confirmed_and_exports_without_rerun(window, app, tmp_path):
+    from desktop.benchmark_dialog import BenchmarkDialog, ModelDialog
+    CONFIG['LLM_API_BASE_URL'] = 'http://127.0.0.1:8123/v1'
+    window.resize(1060, 650)
+    app.processEvents()
+    assert window.benchmark_button.text() == '模型评测' and window.benchmark_button.isVisible()
+    window._set_active(True)
+    assert not window.benchmark_button.isEnabled()
+    window._set_active(False)
+    dialog = BenchmarkDialog(window)
+    dialog.show()
+    dialog.rounds.setValue(2)
+    assert dialog.plan().max_attempts == 0 and not dialog.cap.isEnabled()
+    with patch('desktop.benchmark.LLMTuner') as client:
+        editor = ModelDialog(dialog, ())
+        editor.fields[0][0].setText('test-one')
+        editor.fields[1][0].setText('test-two')
+        editor.fields[1][1].setText('0.3')
+        editor.fields[1][2].setText('2')
+        editor.accept()
+        dialog.models = editor.models
+        dialog.update_budget()
+        assert dialog.plan().max_attempts == 16 and dialog.cap.isEnabled()
+        assert dialog.models[1].output_per_million == 2
+        with patch.object(dialog, 'confirm', return_value=False) as confirm:
+            dialog.start.click()
+            confirm.assert_called_once()
+        assert dialog.worker is None and not dialog.report
+        dialog.models = ()
+        dialog.update_budget()
+        dialog.start.click()
+        assert not dialog.start.isEnabled() and dialog.stop.isVisible()
+        wait_for(app, lambda: dialog.worker is None, timeout=15)
+        assert dialog.trials.rowCount() == 2 and dialog.scores.rowCount() == 1
+        assert window.archive.count == 0 and dialog.exports[0].isEnabled()
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(tmp_path / 'test'), '')):
+            dialog.exports[1].click()
+        assert json.loads((tmp_path / 'test.json').read_text(encoding='utf8'))['max_attempts'] == 0
+        dialog.reject()
+        window.preferences.set_language('en')
+        window.preferences.set_theme('dark')
+        review = BenchmarkDialog(window)
+        review.show()
+        app.processEvents()
+        assert window.benchmark_button.text() == 'Benchmark' and review.trials.rowCount() == 2
+        assert review.rounds.value() == 2 and review.tabs.tabText(0) == 'Results'
+        client.assert_not_called()
+        review.reject()
+
+
+def test_benchmark_close_drains_the_worker(window, app):
+    from desktop.benchmark_dialog import BenchmarkDialog
+    dialog = BenchmarkDialog(window)
+    dialog.law.setCurrentIndex(6)
+    dialog.show()
+    dialog.start.click()
+    dialog.close()
+    wait_for(app, lambda: dialog.worker is None and not dialog.isVisible())
+    assert dialog.report['cancelled'] and dialog.report['max_attempts'] == 0
