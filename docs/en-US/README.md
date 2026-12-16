@@ -1,94 +1,105 @@
-# LLM-PID-Tuner
+<h1 align="center"><img src="../assets/pid.svg" width="32" height="32" alt=""> LLM-PID-Tuner</h1>
 
-Use an LLM to help tune PID controllers: propose gains from response data, measure
-the result, retain improvements, and roll back regressions. For temperature, motor,
-and other systems with an existing PID loop.
+<p align="center">
+  <strong>Tune PID gains with an LLM and check the response after each change.</strong><br>
+  Start with a simulated heater, then connect your board or Simulink model.
+</p>
 
-**[Download desktop v2.5.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0)** · **[Download Agent Skill DLC v1.0.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/skill-pid-tuning-v1.0.0)** · [中文](../../README.md)
+<p align="center">
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip"><img src="../assets/windows.svg" alt="Download the Windows x64 desktop app v2.5.0 (ZIP)" height="38"></a>&nbsp;
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip"><img src="../assets/skill.svg" alt="Download the standalone Agent Skill v1.0.0 (ZIP)" height="38"></a>
+</p>
 
-## Star History
+<p align="center">
+  <a href="../../README.md">中文</a> ·
+  <a href="#desktop-quick-start">Quick start</a> ·
+  <a href="#connect-an-llm">AI</a> ·
+  <a href="#bring-your-own-project">Hardware</a> ·
+  <a href="#run-from-source">Source</a> ·
+  <a href="https://youtu.be/Giruc9kN53Y">Video</a>
+</p>
 
-<a href="https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&theme=dark&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
- </picture>
-</a>
+<picture>
+  <source media="(max-width: 540px)" srcset="../assets/response-en-small.png">
+  <img src="../assets/response-en.png" width="100%" alt="Simulated heating from 20 °C toward 200 °C. At 60 seconds, the initial gains reach 138.8 °C and the offline-tuned gains reach 199.9 °C.">
+</picture>
 
-## Choose a starting point
+<details>
+<summary>See both sets of gains and the raw data</summary>
 
-| What you want to do | Start here |
-| --- | --- |
-| Try tuning without hardware or an API key | [Windows desktop](#desktop-quick-start) with offline rules |
-| Use your existing agent to analyze data and plan experiments | [PID Tuning Skill DLC](#agent-skill-dlc) |
-| Connect an Arduino, ESP32, or another controller | [Hardware and API configuration](CONFIGURATION.md) |
-| Tune an existing Simulink model | [MATLAB / Simulink guide](MATLAB_GUIDE.md) |
-| Modify the code or follow development | [Run from source](#run-from-source) |
+We ran 12 rounds with the default **offline rules** in desktop v2.5.0, then tested each fixed set of gains in a fresh 60-second run. Both runs started at 20 °C with a 200 °C target, a 0.2 s sample interval and noise seed 0.
 
-## Agent Skill DLC
+| Gains | Kp | Ki | Kd | Temperature at 60 s |
+| :--- | ---: | ---: | ---: | ---: |
+| Initial | 1 | 0.1 | 0.05 | 138.8 °C |
+| Tuned | 3.8147 | 0.3434 | 0.05 | 199.9 °C |
 
-**Bring the tuning workflow to your existing agent.** The standalone `pid-tuning/`
-folder covers controller equations and units, evidence-based tuning, parameter bounds,
-small experiments, verification, and rollback. It includes CSV analysis, offline
-simulation, and proposal validation tools. No main application or additional model
-API configuration is required; scripts use only Python 3.10+ and its standard library.
+The simulation used unrounded gains. No LLM was involved. These are example values, not settings for real hardware. [View all 301 samples](../assets/thermal-step.csv) · [Simulation model](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/sim/model.py)
 
-1. [Download the ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip) and extract `pid-tuning/`.
-2. Copy the whole folder into your agent's configured skills directory and reload. Without automatic discovery, ask the agent to read its `SKILL.md` directly.
-3. In hosts supporting `$skill-name`, try:
-
-```text
-Use $pid-tuning to analyze this temperature-control CSV, compare overshoot and tail error by round, and propose one small experiment.
-```
-
-[Installation and usage guide](SKILL_DLC.md) · [Skill source](https://github.com/KINGSTON-115/llm-pid-tuner/tree/skill-pid-tuning-v1.0.0/skills/pid-tuning)
-
-The DLC is released independently. Its scripts perform offline calculations;
-live equipment connections use your existing authorized tools.
+</details>
 
 ## Desktop quick start
 
-1. Download `llm-pid-tuner-v2.5.0-windows-x64.zip` from the [v2.5.0 release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0).
-2. **Extract the entire folder to a writable location**, open `llm-pid-tuner-desktop.exe`, and keep `_internal` beside it.
-3. Keep **Local thermal simulation / Offline rules** selected and start tuning. No Python installation, hardware, or API key is needed.
+<a id="star-history" href="https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&theme=dark&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+   <img align="right" width="35%" alt="Star History Chart" src="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+ </picture>
+</a>
 
-The desktop includes live plots, Chinese/English switching, light/dark themes, and
-CSV/JSON export. For AI tuning, fill in the model API under **Connection settings**
-and select **AI automatic tuning**. Select serial hardware or Simulink when connecting
-a device or model. Copy your existing `config.json` into a new release folder to retain settings.
+**No Python, hardware or API key needed.**
 
-See the [desktop guide](DESKTOP_GUIDE.md) for details. The package also includes a terminal launcher:
+1. Download the [Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip). **Extract the whole archive** to a writable folder. Keep `_internal` next to the executables.
+2. Open `llm-pid-tuner-desktop.exe`. Leave **Thermal simulation** and **Offline rules** selected.
+3. Click **Start tuning**. Watch the green line approach the dashed setpoint. Open **Round history** to compare error and overshoot.
 
-```powershell
-.\llm-pid-tuner.exe --tui       # Terminal mode selector
-.\llm-pid-tuner.exe sim         # Simulation TUI
-.\llm-pid-tuner.exe tune COM5   # Serial tuning
+[Desktop guide](DESKTOP_GUIDE.md) · [v2.5.0 release notes](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/workbench-en-dark.png">
+  <img src="../assets/workbench-en-light.png" alt="Desktop v2.5.0 showing the temperature trace, controller output, tuning controls and a rollback to round 10." width="100%">
+</picture>
+
+**The last round isn't always the best.** Here, round 12 had a higher mean error than round 10, so the tuner restored the gains from round 10.
+
+Before starting another run, click **Export**. Use the CSV to plot the samples and the JSON to review each round and the final gains.
+
+## Connect an LLM
+
+Open **Connections** and enter the protocol, API URL, model name and key. Save, switch the strategy to **AI tuning**, and run the same thermal simulation again.
+
+The model suggests Kp, Ki and Kd based on measured responses. The tuner limits gain changes and checks the response in the next round. Read **Analysis** for the reasoning, then check **Round history**: did the faster response come at the cost of more overshoot?
+
+Use an OpenAI-compatible endpoint, the native Claude API, OrcaRouter, or a local service such as Ollama or LM Studio. [Provider examples](CONFIGURATION.md#model-apis) · [Set gain limits](CONFIGURATION.md#tuning-preferences-and-bounds)
+
+> Online models may incur charges. Keys are stored in the local `config.json`. Remove them before sharing your configuration.
+
+## Bring your own project
+
+| What you have | Where to start |
+| :--- | :--- |
+| An Arduino, ESP32 or another board | Check the [serial format](CONFIGURATION.md#serial-hardware) and [example firmware](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/firmware.cpp) before selecting **Serial hardware**. The firmware must report measurements and accept gain changes. |
+| A Simulink model | Follow the [MATLAB / Simulink guide](MATLAB_GUIDE.md) to install a compatible MATLAB Engine, select your model and specify the PID block and output signal. |
+| A CSV from an earlier experiment | Use the [Agent Skill](#agent-skill-dlc) below with your existing AI assistant. No desktop installation required. |
+
+> [!WARNING]
+> Hardware tuning writes gains to the device. Supervise it and keep independent temperature limits, sensor fault protection and a physical power cutoff. **Stop ends host-side tuning. It is not an emergency stop.**
+
+### Agent Skill DLC
+
+[Download the standalone Skill v1.0.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip). Put the extracted `pid-tuning/` folder in your agent's skills directory and reload it, or ask the agent to read `SKILL.md` directly. If your agent supports `$skill-name`, attach a CSV and try:
+
+```text
+Use $pid-tuning to compare these heating runs. Which had the least overshoot?
+To heat up faster, which single gain would you change next, and when would you roll back?
 ```
 
-## Configuration and tuning
-
-Use **Connection settings** in the desktop, or start from
-[`config.example.json`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json)
-when running from source. AI mode supports OpenAI-compatible endpoints, the native
-Claude API, OrcaRouter, and local services such as Ollama / LM Studio.
-**Offline rules need no model service.**
-
-The [configuration guide](CONFIGURATION.md) covers providers, hardware protocols,
-proxies, CSV export, gain limits, and troubleshooting. Model preparation, block paths,
-multiple controllers, and MATLAB Engine installation belong in the [Simulink guide](MATLAB_GUIDE.md).
-
-Express preferences such as limiting overshoot or prioritizing response speed.
-The application evaluates suggestions against response data and parameter bounds,
-then holds gains for observation when configured acceptance criteria are met.
-Validate final gains under actual operating conditions before saving them in firmware
-or controller configuration.
+[Setup and examples](SKILL_DLC.md) · [Skill source](https://github.com/KINGSTON-115/llm-pid-tuner/tree/skill-pid-tuning-v1.0.0/skills/pid-tuning) · Included scripts run offline using only the Python 3.10+ standard library.
 
 ## Run from source
 
-Use **Python 3.10+**; Simulink also requires a Python version supported by your installed
-MATLAB Engine. `dev` is the default development branch. Use tag `v2.5.0` to reproduce
-the desktop release; `main` receives user documentation but its code may lag release tags.
+Use **Python 3.10+**. The default development branch is `dev`. Substitute `v2.5.0` for `dev` to reproduce the desktop release. The code on `main` can lag behind its documentation.
 
 ```bash
 git clone -b dev https://github.com/KINGSTON-115/llm-pid-tuner.git
@@ -97,35 +108,25 @@ python -m pip install -r requirements.txt
 python launcher.py
 ```
 
-Other entry points:
+<details>
+<summary>Terminal commands, configuration and troubleshooting</summary>
 
 ```bash
-python simulator.py              # Simulation TUI; configure a model API for AI tuning
-python tuner.py                  # Serial tuning
-python doctor.py                 # Configuration and connectivity checks
+python launcher.py --tui      # Select a terminal mode
+python launcher.py sim        # Simulation TUI
+python launcher.py tune COM5  # Serial tuning; replace COM5 with your port
+python simulator.py --plain   # Plain text simulation
+python doctor.py              # Check configuration and connectivity
 ```
 
-Use `python simulator.py --plain` for plain text output or `--lang en` for English.
-See the [project documentation](PROJECT_DOC.md) for controller internals, the serial
-protocol, and system identification.
+In the Windows bundle, replace `python launcher.py` with `.\llm-pid-tuner.exe`. To upgrade, copy your `config.json` into the new folder.
 
-## Documentation
+[Example configuration](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json) · [Troubleshooting](CONFIGURATION.md#troubleshooting) · [Architecture and serial protocol](PROJECT_DOC.md)
 
-| Guide | Contents |
-| --- | --- |
-| [Skill DLC](SKILL_DLC.md) | Installation, portability, offline examples, and independent releases |
-| [Desktop workbench](DESKTOP_GUIDE.md) | UI, run controls, exports, and packaging |
-| [Configuration](CONFIGURATION.md) | Providers, hardware, tuning settings, and troubleshooting |
-| [MATLAB / Simulink](MATLAB_GUIDE.md) | Model setup, Engine installation, and multiple controllers |
-| [Project internals](PROJECT_DOC.md) | Core modules, protocols, and tuning workflow |
-| [Releases](https://github.com/KINGSTON-115/llm-pid-tuner/releases) | Downloads, changes, and previous versions |
-
-Supervise real equipment and retain independent temperature limits, sensor fault
-protection, and a physical power cutoff. The software's Stop action ends host-side
-tuning; it is not an equipment emergency stop.
+</details>
 
 ## Community and tutorials
 
-QQ group: **1082281492** · [Bilibili tutorial](https://b23.tv/WVUuIFb) · [YouTube tutorial](https://youtu.be/Giruc9kN53Y)
+Looking for help? Share **what you're controlling, the sample interval, the setpoint and a response plot**. Tell us which part of the response you want to improve.
 
-[MIT License](../../LICENSE)
+QQ group **1082281492** · [YouTube](https://youtu.be/Giruc9kN53Y) · [Bilibili](https://b23.tv/WVUuIFb) · [Report an issue](https://github.com/KINGSTON-115/llm-pid-tuner/issues) · [All releases](https://github.com/KINGSTON-115/llm-pid-tuner/releases) · [MIT](../../LICENSE)
