@@ -19,7 +19,25 @@ from llm.providers import BaseLLMProvider, OpenAISDKProvider, AnthropicSDKProvid
 from llm.usage import rejects_stream_usage, usage_summary
 
 
+def _status(error):
+    return getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+
+
+def _permanent(error):
+    code = _status(error)
+    return isinstance(code, int) and 400 <= code < 500 and code not in (408, 409, 425, 429)
+
+
+def _rejects_temperature(error):
+    if _status(error) not in (400, 422):
+        return False
+    message = (str(error) + " " + str(getattr(getattr(error, "response", None), "text", ""))).lower()
+    return "temperature" in message and any(word in message for word in (
+        "unsupported", "not supported", "does not support", "default", "not permitted", "unknown parameter"))
+
+
 class LLMTuner:
+
     def __init__(
         self,
         api_key: str,
@@ -53,6 +71,7 @@ class LLMTuner:
         self.abort_check = abort_check
         self.usage_attempts: List[Dict[str, Any]] = []
         self._request_index = 0
+        self.permanent_failure = False
 
         self.llm_client: BaseLLMProvider = self._initialize_provider()
         # For backward compatibility in tests
@@ -169,8 +188,8 @@ class LLMTuner:
     def _call_with_retry(
         self, func: Callable[..., str], *args: Any, **kwargs: Any
     ) -> str:
-        max_retries = 5
-        delays = [2, 4, 8, 16, 32]
+        max_retries = 2
+        delays = [2]
         last_exception: Optional[Exception] = None
 
         for attempt in range(max_retries):
@@ -181,10 +200,8 @@ class LLMTuner:
             except (KeyboardInterrupt, SystemExit):
                 raise
             except Exception as exc:
-                status = getattr(exc, "status_code", None)
-                response = getattr(exc, "response", None)
-                if status is None and response is not None:
-                    status = getattr(response, "status_code", None)
+                status = _status(exc)
+                self.permanent_failure = _permanent(exc)
                 if self.orcarouter is not None and status == 401:
                     from core.config import CONFIG, save_config
 
@@ -196,6 +213,8 @@ class LLMTuner:
                         "OrcaRouter rejected the key (HTTP 401). Reconnect in settings or paste a new key.",
                         generation=self.orcarouter.generation,
                     ) from None
+                if self.permanent_failure:
+                    raise
                 last_exception = exc
                 if attempt < max_retries - 1:
                     self._emit_log(
@@ -270,20 +289,27 @@ class LLMTuner:
             self._emit_stream_update("".join(full_content), formatter=formatter)
 
         def invoke() -> None:
-            try:
-                self._invoke_provider(openai_msgs, anthropic_msgs, system_prompt, on_chunk)
-            except Exception as exc:
-                if self.llm_client.include_stream_usage and not full_content and rejects_stream_usage(exc):
-                    self.llm_client.include_stream_usage = False
-                    self._emit_log("usage", "Provider rejected streaming usage; continuing without that option.")
+            # Each unsupported option is removed at most once per transport.
+            while True:
+                try:
                     self._invoke_provider(openai_msgs, anthropic_msgs, system_prompt, on_chunk)
-                else:
-                    raise
+                    return
+                except Exception as exc:
+                    if full_content or (self.abort_check and self.abort_check()):
+                        raise
+                    if self.llm_client.include_stream_usage and rejects_stream_usage(exc):
+                        self.llm_client.include_stream_usage = False
+                        self._emit_log("usage", "Provider rejected streaming usage; continuing without that option.")
+                    elif self.llm_client.include_temperature and _rejects_temperature(exc):
+                        self.llm_client.include_temperature = False
+                        self._emit_log("usage", "Provider requires default temperature; omitting the option.")
+                    else:
+                        raise
 
         try:
             invoke()
         except Exception as sdk_error:
-            if self.orcarouter is not None and getattr(sdk_error, "status_code", None) == 401:
+            if _status(sdk_error) is not None or (self.abort_check and self.abort_check()):
                 raise
             if self.use_sdk:
                 self._emit_log(
@@ -318,6 +344,8 @@ class LLMTuner:
         system_prompt: str,
         user_prompt: str,
     ) -> Optional[Dict[str, Any]]:
+        if self.permanent_failure:
+            return None
         self._request_index += 1
         openai_msgs: List[Any] = [{"role": "system", "content": system_prompt}]
         anthropic_msgs: List[Any] = [{"role": "user", "content": user_prompt}]

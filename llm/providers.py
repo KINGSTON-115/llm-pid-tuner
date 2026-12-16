@@ -12,6 +12,7 @@ class BaseLLMProvider(ABC):
         self.timeout = timeout
         self.last_usage: Dict[str, Any] = {}
         self.include_stream_usage = True
+        self.include_temperature = True
         self.usage_final = False
 
     @abstractmethod
@@ -45,7 +46,7 @@ class OpenAISDKProvider(BaseLLMProvider):
         resp = self.client.chat.completions.create(
             model=self.model,
             messages=openai_msgs,
-            temperature=0.3,
+            **({"temperature": 0.3} if self.include_temperature else {}),
             stream=True,
             **options,
         )
@@ -109,7 +110,7 @@ class AnthropicSDKProvider(BaseLLMProvider):
             max_tokens=1000,
             # anthropic>=1.0 no longer takes temperature as a keyword argument,
             # but the API still reads it from the request body.
-            extra_body={"temperature": 0.3},
+            extra_body={"temperature": 0.3} if self.include_temperature else {},
         ) as stream:
             for text in stream.text_stream:
                 if text:
@@ -169,7 +170,7 @@ class HTTPFallbackProvider(BaseLLMProvider):
             "model": self.model,
             "system": system_prompt,
             "messages": msgs,
-            "temperature": 0.3,
+            **({"temperature": 0.3} if self.include_temperature else {}),
             "max_tokens": 1000,
             "stream": True,
         }
@@ -194,7 +195,7 @@ class HTTPFallbackProvider(BaseLLMProvider):
         payload = {
             "model": self.model,
             "messages": msgs,
-            "temperature": 0.3,
+            **({"temperature": 0.3} if self.include_temperature else {}),
             "stream": True,
         }
         if self.include_stream_usage:
@@ -206,8 +207,9 @@ class HTTPFallbackProvider(BaseLLMProvider):
 
     def _extract_openai(self, data: Dict[str, Any]) -> str:
         choices = data.get("choices", [])
-        if choices and "delta" in choices[0]:
-            return choices[0]["delta"].get("content", "")
+        if choices:
+            message = choices[0].get("delta") or choices[0].get("message") or {}
+            return message.get("content", "")
         return ""
 
     def _parse_stream(self, resp, on_chunk, abort_check, extract_fn):
@@ -217,12 +219,18 @@ class HTTPFallbackProvider(BaseLLMProvider):
                 break
             if not line: continue
             line_str = line.decode("utf-8")
-            if not line_str.startswith("data: "): continue
-            data_str = line_str[6:]
+            if line_str.startswith("data:"):
+                data_str = line_str[5:].lstrip()
+            elif line_str.startswith("{"):
+                data_str = line_str  # Some compatible relays return a single JSON response.
+            else:
+                continue
             if data_str == "[DONE]": break
             try:
                 data = json.loads(data_str)
             except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
                 continue
             if self.is_anthropic:
                 raw_usage = data.get("message", {}).get("usage") if data.get("type") == "message_start" else data.get("usage")

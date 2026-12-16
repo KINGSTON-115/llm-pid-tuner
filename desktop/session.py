@@ -185,6 +185,10 @@ class DesktopSession:
                 env.formula_offline = options.strategy == "offline"
             env.local_search_enabled = options.mode == "python" and (options.local_search or bool(self.controller_spec) and options.strategy == "offline")
 
+            if options.mode == "python" and (self.controller_spec or options.strategy == "ai"):
+                from desktop.thermal_harness import ThermalHarness
+                env.thermal_harness = ThermalHarness(getattr(sim, "controller_formula", None), self.controller,
+                    offline=options.strategy == "offline", prescreen=options.local_search)
             buffer = AdvancedDataBuffer(options.samples)
 
             def on_sample(sample):
@@ -208,10 +212,16 @@ class DesktopSession:
                     timeout=CONFIG.get("LLM_REQUEST_TIMEOUT", 60),
                 )
                 tuner = _LocalizedTuner(tuner)
+                if options.mode != "python":
+                    from desktop.measured import MeasuredAdvisor
+                    tuner = MeasuredAdvisor(tuner)
+                    env.measured_only = True
             result = run_tuning_engine(
                 env, tuner, llm_mode, self.sink, self.controller,
                 emit_console=False, start_time=start, current_stream_round=stream_round,
             )
+            if options.mode == "python":
+                self._verify_thermal(env, result)
             if options.mode == "hardware":
                 # Never export initial placeholders as device-reported parameters.
                 if not buffer.buffer:
@@ -247,6 +257,24 @@ class DesktopSession:
             CONFIG.update(old_config)
             self.sink.publish("session_finished", result=result or {})
 
+    def _verify_thermal(self, env, result):
+        from desktop.preview import verify_result
+        if hasattr(env, "thermal_harness"):
+            result["harness"] = env.thermal_harness.report()
+        if result.get("completed_reason") not in ("max_rounds_reached", "stable_rounds_reached"):
+            return
+        formula = getattr(env.sim, "controller_formula", None)
+        field = "final_parameters" if formula else "final_pid"
+        if not result.get(field + "_verified"):
+            return
+        try:
+            result["replay"] = verify_result(env.get_setpoint(), formula.initial_parameters if formula else self.options.pid,
+                                             result[field], formula, CONFIG["GOOD_ENOUGH_OVERSHOOT"], self.controller)
+        except InterruptedError:
+            result.update(completed_reason="stopped_by_user", stopped=True, converged=False)
+        except (ArithmeticError, ValueError):
+            result["replay"] = {"recommended": False, "issues": ["invalid"]}
+
 
 class _LocalizedTuner:
     """Take the current language at each request, including after a live switch."""
@@ -255,6 +283,10 @@ class _LocalizedTuner:
 
     def analyze(self, *args, prompt_context=None, **kwargs):
         return self.tuner.analyze(*args, prompt_context={**(prompt_context or {}), "response_language": get_language()}, **kwargs)
+
+    @property
+    def permanent_failure(self):
+        return self.tuner.permanent_failure
 
     def get_usage_summary(self, start_attempt=0):
         return self.tuner.get_usage_summary(start_attempt=start_attempt)

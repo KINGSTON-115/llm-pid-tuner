@@ -639,3 +639,44 @@ def test_plot_ticks_cover_the_data(low, high):
     lower, upper, ticks = axis_scale(low, high, 4)
     assert upper >= high and lower <= low
     assert upper > lower and 1 <= ticks <= 8
+
+
+def test_controller_library_parameters_preview_and_comparison(app, window):
+    from desktop.comparison import ComparisonDialog
+    from desktop.parameters import ParameterDialog
+    from core.controller_catalog import template, TEMPLATE_IDS
+    for key in TEMPLATE_IDS:
+        window.law.setCurrentIndex(window.law.findData(key))
+        assert len(window.plot.preview) == 300 and not window.archive.count
+    assert window.law.currentData() == 'ladrc' and not window.gain_group.isVisible()
+    initial = window.plot.preview[-1]['input']
+    sheet = ParameterDialog(window, 'ladrc', template('ladrc'))
+    assert sheet.rows['b0']['locked'].isChecked()
+    sheet.rows['wc']['value'].setText('0.2')
+    sheet.rows['ratio']['locked'].setChecked(True)
+    sheet.submit()
+    with patch('desktop.parameters.ParameterDialog', return_value=sheet), patch.object(sheet,'exec',return_value=1):
+        window.edit_parameters.click()
+    assert window._spec()['parameters']['ratio']['locked']
+    assert window.plot.preview[-1]['input'] != initial
+    window.preferences.set_language('en')
+    assert 'Lock' in window.law_hint.text()
+    window.mode.setCurrentIndex(window.mode.findData('hardware'))
+    assert window._spec() is None and not window.law.isVisible() and not window.plot.preview
+    window.mode.setCurrentIndex(window.mode.findData('python'))
+    window.samples.setValue(50)
+    window.rounds.setValue(2)
+    window.speed.setCurrentIndex(window.speed.findData(50))
+    window.start_session()
+    assert not window.edit_parameters.isEnabled() and not window.law.isEnabled()
+    wait_for(app, lambda: window.session is None, timeout=10)
+    assert window.archive.result['final_parameters']['ratio'] == 4.
+    assert 'Cold replay' in window.analysis.toPlainText() and window.archive.count == 100
+    dialog = ComparisonDialog(window)
+    dialog.controllers()
+    assert len(dialog.sources[0]) == 6 and all(r.samples == 301 for r in dialog.sources[0])
+    dialog.replay()
+    assert len(dialog.sources[0]) == 6
+    for run, side in zip(dialog.plot.runs, ('before', 'after')):
+        assert run.metrics['mae'] == pytest.approx(window.archive.result['replay']['trials'][0][side]['mae'])
+    dialog.deleteLater()

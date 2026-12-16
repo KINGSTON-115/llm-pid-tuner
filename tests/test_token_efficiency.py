@@ -284,3 +284,28 @@ def test_prompt_requests_concise_output_and_deduplicates_guardrails_and_preferen
     assert user.count(context["user_preference_summary"]) == 1
     assert "absolute output <= 250" in user
     assert "analysis_summary、tuning_action、controller_1、controller_2、status" in user
+
+
+def test_temperature_negotiated_once_and_non_retriable_errors_do_not_loop():
+    provider, transport, _ = http_provider([])
+    bad_option = requests.HTTPError('temperature unsupported, use default')
+    bad_option.response = SimpleNamespace(status_code=400, text='temperature unsupported')
+    denied = requests.HTTPError('unauthorized')
+    denied.response = SimpleNamespace(status_code=401, text='bad credentials')
+    transport.post.side_effect = [bad_option, StreamResponse([text_event()]), denied]
+    client = tuner_with(provider)
+    with patch.object(client, '_interruptible_sleep', side_effect=AssertionError('no retry')):
+        assert client.request_json(system_prompt='a', user_prompt='b')['p'] == 1
+        assert client.request_json(system_prompt='a', user_prompt='b') is None
+        assert client.request_json(system_prompt='a', user_prompt='b') is None
+    assert client.permanent_failure and client.get_usage_summary()['transport_attempts'] == 3
+    assert ['temperature' in call.kwargs['json'] for call in transport.post.call_args_list] == [True, False, False]
+
+
+def test_http_compatible_relays_accept_compact_sse_and_single_json():
+    provider, transport, response = http_provider([])
+    client = tuner_with(provider)
+    for prefix, field in (('data:', 'delta'), ('', 'message')):
+        data = {'choices': [{field: {'content': '{"pick":1}'}}]}
+        response.iter_lines = lambda: iter([(prefix + json.dumps(data)).encode()])
+        assert client.request_json(system_prompt='a', user_prompt='b')['pick'] == 1

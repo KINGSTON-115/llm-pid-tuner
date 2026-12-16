@@ -40,6 +40,7 @@ class Parameter:
     minimum: float
     maximum: float
     max_step: float
+    locked: bool = False
 
 
 class ControllerFormula:
@@ -66,7 +67,10 @@ class ControllerFormula:
                 raise ValueError(f"Parameter {name} requires value/min/max/max_step") from exc
             if not lo <= value <= hi or step <= 0 or lo >= hi:
                 raise ValueError(f"Invalid bounds or step for {name}")
-            self.parameters[name] = Parameter(value, lo, hi, step)
+            locked = raw.get("locked", False)
+            if not isinstance(locked, bool):
+                raise ValueError(f"Invalid lock flag for {name}")
+            self.parameters[name] = Parameter(value, lo, hi, step, locked)
         try:
             tree = ast.parse(equations.replace("^", "**"), mode="exec")
         except (SyntaxError, RecursionError) as exc:
@@ -168,6 +172,10 @@ class ControllerFormula:
         for name, value in proposed.items():
             value = finite(value)
             spec = self.parameters[name]
+            if spec.locked:
+                if value != current[name]:
+                    notes.append(f"{name}: locked")
+                continue
             safe = max(spec.minimum, min(spec.maximum, max(current[name] - spec.max_step, min(current[name] + spec.max_step, value))))
             output[name] = safe
             if safe != value:
@@ -198,7 +206,7 @@ class ControllerFormula:
         for name in self.order:
             state_depths[name] = {operator: depth(self.expressions[name], operator) for operator in ("integral", "derivative", "delay", "lowpass")}
         return dict(equations=self.specification["equations"], output=self.output,
-                    parameters={name: dict(min=spec.minimum, max=spec.maximum, max_step=spec.max_step) for name, spec in self.parameters.items()},
+                    parameters={name: dict(min=spec.minimum, max=spec.maximum, max_step=spec.max_step, locked=spec.locked) for name, spec in self.parameters.items()},
                     required_signals=self.required_signals, evaluation_order=self.order, layers=self.layers,
                     parameter_dependencies=influences,
                     delayed_feedback=bool(feedback_nodes), feedback_nodes=sorted(set(feedback_nodes)),
