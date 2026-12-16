@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 44" width="164" height="44">
+  <title>Agent Skill ZIP</title>
+  <rect width="164" height="44" rx="9" fill="#e1f3ee"/>
+  <g fill="#075d57" transform="translate(16 12)"><path d="m6 4-5 5.5L6 15m7-11 5 5.5L13 15M11 2 8 17" fill="none" stroke="#075d57" stroke-linejoin="round" stroke-width="2" stroke-linecap="round"/></g>
+  <text x="88.0" y="27.5" font-family="Segoe UI,Arial,sans-serif" font-size="15.5" font-weight="600" text-anchor="middle" fill="#075d57">Agent Skill</text>
+  <path d="M142 15v12m-5-5 5 5 5-5m-11 8h12" stroke="#075d57" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
