@@ -7,10 +7,10 @@ import math
 from queue import Empty
 import time
 
-from PySide6.QtCore import Qt, QTimer, QSignalBlocker
+from PySide6.QtCore import Qt, QTimer, QSignalBlocker, QSize
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFormLayout,
+    QApplication, QCheckBox, QFileDialog, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QMainWindow, QMenu,
     QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
@@ -28,10 +28,14 @@ from desktop.controls import QComboBox, QDoubleSpinBox, QSpinBox
 
 def app_icon() -> QIcon:
     pixmap = QPixmap(64, 64)
-    pixmap.fill(QColor("#142b3b"))
+    pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor("#7dddc4"), 4))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#0e7169"))
+    painter.drawRoundedRect(1, 1, 62, 62, 14, 14)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor("#d5fff2"), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     path = QPainterPath()
     path.moveTo(8, 44)
     path.cubicTo(20, 44, 17, 14, 28, 17)
@@ -50,7 +54,7 @@ class Workbench(QMainWindow):
         self.copy.bind(self.setWindowTitle, "window")
         self.setWindowIcon(app_icon())
         self.resize(1440, 940)
-        self.setMinimumSize(1120, 760)
+        self.setMinimumSize(1060, 650)
         self.session: DesktopSession | None = None
         self.archive = SessionArchive()
         self._closing = False
@@ -72,20 +76,18 @@ class Workbench(QMainWindow):
         shell.addWidget(self._sidebar())
         main = QWidget()
         content = QVBoxLayout(main)
-        content.setContentsMargins(26, 22, 26, 18)
-        content.setSpacing(16)
+        content.setContentsMargins(18, 14, 18, 12)
+        content.setSpacing(12)
         shell.addWidget(main, 1)
 
         heading = QHBoxLayout()
-        title = QVBoxLayout()
-        title.setSpacing(5)
-        title.addWidget(self._label("eyebrow", "eyebrow"))
-        title.addWidget(self._label("title", "title"))
-        title.addWidget(self._label("subtitle", "muted"))
-        heading.addLayout(title)
-        heading.addStretch()
+        heading.setSpacing(14)
+        heading.addWidget(self._label("title", "title"))
         self.badge = label("", "badge")
-        heading.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        heading.addWidget(self.badge)
+        heading.addStretch()
+        self.elapsed = label("", "muted")
+        heading.addWidget(self.elapsed)
         self.export_button = self._button("export")
         export_menu = QMenu(self)
         for key, kind in (("csv", "csv"), ("json", "json")):
@@ -96,24 +98,31 @@ class Workbench(QMainWindow):
         heading.addWidget(self.export_button, 0, Qt.AlignmentFlag.AlignVCenter)
         content.addLayout(heading)
 
+        # The controls span the full workspace height, independent of the plot/log split.
+        middle = QSplitter(Qt.Orientation.Horizontal)
+        middle.setChildrenCollapsible(False)
+        middle.setHandleWidth(12)
+        workspace = QWidget()
+        left = QVBoxLayout(workspace)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(12)
         metrics = QHBoxLayout()
-        metrics.setSpacing(12)
+        metrics.setSpacing(10)
         self.metric_cards = []
         for caption, hint in (("pv", "waiting"), ("mae", "round_hint"), ("overshoot", "overshoot_hint"), ("steady", "steady_hint")):
-            widget = MetricCard("", "")
+            widget = MetricCard("", "", caption)
             self.copy.bind(widget.title.setText, caption)
             self.copy.bind(widget.hint.setText, hint)
             self.metric_cards.append(widget)
-            metrics.addWidget(widget)
-        content.addLayout(metrics)
+            metrics.addWidget(widget, 1)
+        left.addLayout(metrics)
 
         vertical = QSplitter(Qt.Orientation.Vertical)
         vertical.setChildrenCollapsible(False)
-        vertical.setHandleWidth(10)
-        middle = QSplitter(Qt.Orientation.Horizontal)
-        middle.setChildrenCollapsible(False)
-        middle.setHandleWidth(14)
+        vertical.setHandleWidth(12)
         chart_card, chart_layout = card()
+        chart_layout.setContentsMargins(16, 12, 16, 12)
+        chart_layout.setSpacing(8)
         chart_heading = QHBoxLayout()
         chart_heading.addWidget(self._label("response", "section"))
         chart_heading.addStretch()
@@ -124,7 +133,15 @@ class Workbench(QMainWindow):
         self.range_select = QComboBox()
         self._choices(self.range_select, [("all_samples", 0), ("last_60", 60), ("last_120", 120)])
         self.range_select.currentIndexChanged.connect(self._range_changed)
+        self.copy.bind(self.range_select.setAccessibleName, "time_range")
         chart_heading.addWidget(self.range_select)
+        self.focus_chart = QPushButton()
+        self.focus_chart.setCheckable(True)
+        self.focus_chart.setFixedSize(34, 34)
+        self.focus_chart.setShortcut("Ctrl+Shift+F")
+        self.focus_chart.setObjectName("focusChart")
+        self.focus_chart.toggled.connect(self._focus_chart)
+        chart_heading.addWidget(self.focus_chart)
         chart_layout.addLayout(chart_heading)
         self.plot = ResponsePlot()
         chart_layout.addWidget(self.plot, 1)
@@ -135,15 +152,10 @@ class Workbench(QMainWindow):
         self.hover_hint = self._label("hover_hint", "muted")
         chart_footer.addWidget(self.hover_hint)
         chart_layout.addLayout(chart_footer)
-        middle.addWidget(chart_card)
-        middle.addWidget(self._controls())
-        middle.setSizes([760, 310])
-        middle.setStretchFactor(0, 1)
-        middle.setStretchFactor(1, 0)
-        vertical.addWidget(middle)
+        vertical.addWidget(chart_card)
 
-        activity_card, activity_layout = card()
-        activity_layout.setContentsMargins(14, 8, 14, 10)
+        self.activity_card, activity_layout = card()
+        activity_layout.setContentsMargins(12, 2, 12, 6)
         self.tabs = QTabWidget()
         self.analysis = QPlainTextEdit()
         self.analysis.setReadOnly(True)
@@ -151,6 +163,11 @@ class Workbench(QMainWindow):
         self.table = QTableWidget(0, 6)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(33)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setShowGrid(False)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.itemSelectionChanged.connect(self._select_round)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.logs = QPlainTextEdit()
@@ -162,21 +179,28 @@ class Workbench(QMainWindow):
             self.copy.bind(widget.setAccessibleName, key)
         self.tabs.currentChanged.connect(self._navigate)
         activity_layout.addWidget(self.tabs)
-        vertical.addWidget(activity_card)
-        vertical.setSizes([450, 190])
-        vertical.setStretchFactor(0, 3)
-        vertical.setStretchFactor(1, 1)
-        content.addWidget(vertical, 1)
+        vertical.addWidget(self.activity_card)
+        vertical.setSizes([460, 172])
+        vertical.setStretchFactor(0, 1)
+        vertical.setStretchFactor(1, 0)
+        left.addWidget(vertical, 1)
+        middle.addWidget(workspace)
+        middle.addWidget(self._controls())
+        middle.setSizes([820, 326])
+        middle.setStretchFactor(0, 1)
+        middle.setStretchFactor(1, 0)
+        content.addWidget(middle, 1)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setValue(0)
+        self.progress.hide()
         content.addWidget(self.progress)
-        self.elapsed = label("", "muted")
-        self.statusBar().addPermanentWidget(self.elapsed)
         self.timer = QTimer(self)
         self.timer.setInterval(50)
         self.timer.timeout.connect(self._poll)
         self.timer.start()
+        for widget in (self.setpoint, *self.gains.values()):
+            widget.valueChanged.connect(self._update_preview)
         self._mode_changed()
         self.preferences.language_changed.connect(self.retranslate)
         self.preferences.theme_changed.connect(self._theme_changed)
@@ -208,14 +232,22 @@ class Workbench(QMainWindow):
     def _sidebar(self):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(190)
+        sidebar.setFixedWidth(178)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(18, 30, 18, 20)
-        layout.setSpacing(10)
-        logo = label("PID / LAB", "brand")
-        layout.addWidget(logo)
-        layout.addWidget(label("LLM PID TUNER"))
-        layout.addSpacing(10)
+        layout.setContentsMargins(14, 20, 14, 18)
+        layout.setSpacing(7)
+        identity = QHBoxLayout()
+        identity.setSpacing(8)
+        symbol = label("")
+        symbol.setPixmap(self.windowIcon().pixmap(38, 38))
+        identity.addWidget(symbol)
+        brand = QVBoxLayout()
+        brand.setSpacing(0)
+        brand.addWidget(label("PID Lab", "brand"))
+        brand.addWidget(label("LLM PID TUNER", "brandDetail"))
+        identity.addLayout(brand, 1)
+        layout.addLayout(identity)
+        layout.addSpacing(14)
         layout.addWidget(self._label("workspace", "navCaption"))
         self.overview = self._button("overview")
         self.overview.setCheckable(True)
@@ -226,6 +258,10 @@ class Workbench(QMainWindow):
         self.history_nav.clicked.connect(lambda: self._navigate(1))
         layout.addWidget(self.overview)
         layout.addWidget(self.history_nav)
+        self.logs_nav = self._button("logs")
+        self.logs_nav.setCheckable(True)
+        self.logs_nav.clicked.connect(lambda: self._navigate(2))
+        layout.addWidget(self.logs_nav)
         self.compare_button = self._button("compare")
         self.compare_button.clicked.connect(self.compare_runs)
         layout.addWidget(self.compare_button)
@@ -234,7 +270,7 @@ class Workbench(QMainWindow):
         self.settings_button = self._button("connections")
         self.settings_button.clicked.connect(self.settings)
         layout.addWidget(self.settings_button)
-        layout.addSpacing(8)
+        layout.addStretch()
         layout.addWidget(self._label("appearance"))
         self.theme_select = QComboBox()
         self._choices(self.theme_select, [("system", "system"), ("light", "light"), ("dark", "dark")])
@@ -250,27 +286,26 @@ class Workbench(QMainWindow):
         self.language_select.setCurrentIndex(self.language_select.findData(self.preferences.language))
         self.language_select.currentIndexChanged.connect(lambda: self._preference_changed("language"))
         layout.addWidget(self.language_select)
-        layout.addStretch()
-        layout.addWidget(self._label("local"))
-        layout.addWidget(self._label("native", wrap=True))
-        layout.addWidget(label("Python · Serial · Simulink"))
         return sidebar
 
     def _controls(self):
         panel, layout = card()
-        panel.setMinimumWidth(300)
-        panel.setMaximumWidth(355)
+        panel.setMinimumWidth(304)
+        panel.setMaximumWidth(370)
+        layout.setContentsMargins(16, 16, 16, 14)
+        layout.setSpacing(10)
         layout.addWidget(self._label("config", "section"))
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.control_scroll = QScrollArea()
+        self.control_scroll.setWidgetResizable(True)
+        self.control_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
         body.setObjectName("controlBody")
         form = QFormLayout(body)
-        form.setContentsMargins(0, 0, 8, 0)
-        form.setSpacing(10)
-        scroll.setWidget(body)
-        layout.addWidget(scroll, 1)
+        form.setContentsMargins(0, 2, 3, 2)
+        form.setSpacing(8)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.control_scroll.setWidget(body)
+        layout.addWidget(self.control_scroll, 1)
         self.mode = QComboBox()
         self._choices(self.mode, [("python", "python"), ("hardware", "hardware")])
         self.mode.addItem("MATLAB / Simulink", "simulink")
@@ -298,14 +333,8 @@ class Workbench(QMainWindow):
         self._python_strategy = self.strategy.currentIndex()
         self.strategy.currentIndexChanged.connect(self._strategy_changed)
         form.addRow(self._label("strategy"), self.strategy)
-        self.formula_button = self._button("formula_title")
-        self.formula_button.clicked.connect(self.edit_formula)
-        form.addRow(self.formula_button)
-        from PySide6.QtWidgets import QCheckBox
-        self.local_search = QCheckBox()
-        self.copy.bind(self.local_search.setText, "local_search")
-        self.local_search.setChecked(bool(CONFIG.get("LOCAL_SEARCH_ENABLED", True)))
-        form.addRow(self.local_search)
+        self.mode_hint = label("", "hintBox", True)
+        form.addRow(self.mode_hint)
         self.setpoint = QDoubleSpinBox()
         self.setpoint.setRange(-1000000, 1000000)
         self.setpoint.setDecimals(2)
@@ -315,9 +344,23 @@ class Workbench(QMainWindow):
         self.apply_setpoint = self._button("apply_sp")
         self.apply_setpoint.clicked.connect(self._setpoint_request)
         self.apply_setpoint.setEnabled(False)
+        self.apply_setpoint.hide()
         form.addRow(self.apply_setpoint)
+        self.gain_group = QWidget()
+        gain_layout = QVBoxLayout(self.gain_group)
+        gain_layout.setContentsMargins(0, 2, 0, 0)
+        gain_layout.setSpacing(6)
+        gain_heading = QHBoxLayout()
+        gain_heading.addWidget(self._label("initial_gains", "subheading"))
+        gain_heading.addStretch()
+        self.reset_gains = self._button("reset_gains")
+        self.reset_gains.setObjectName("link")
+        self.reset_gains.clicked.connect(self._reset_gains)
+        gain_heading.addWidget(self.reset_gains)
+        gain_layout.addLayout(gain_heading)
         self.gains = {}
         gains_row = QHBoxLayout()
+        gains_row.setSpacing(8)
         for gain, value in (("p", 1.), ("i", .1), ("d", .05)):
             col = QVBoxLayout()
             col.setSpacing(4)
@@ -326,15 +369,22 @@ class Workbench(QMainWindow):
             widget.setDecimals(4)
             widget.setRange(0, 5000 if gain == "p" else 500)
             widget.setValue(value)
-            widget.setStyleSheet("QDoubleSpinBox { padding: 7px 3px; }")
+            widget.setSingleStep(.1 if gain == "p" else .01)
+            widget.setStyleSheet("QDoubleSpinBox { padding: 6px 4px; }")
             widget.setMinimumWidth(64)
             self.copy.bind(widget.setAccessibleName, "gain_accessible", gain=gain)
             self.gains[gain] = widget
             col.addWidget(widget)
             gains_row.addLayout(col)
-        form.addRow(gains_row)
-        self.current_pid = label("", "muted", True)
+        gain_layout.addLayout(gains_row)
+        form.addRow(self.gain_group)
+        self.current_pid = label("", "hintBox", True)
+        self.current_pid.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.current_pid.hide()
         form.addRow(self.current_pid)
+        self.formula_button = self._button("formula_title")
+        self.formula_button.clicked.connect(self.edit_formula)
+        form.addRow(self.formula_button)
         self.advanced_button = self._button("advanced")
         self.advanced_button.setCheckable(True)
         form.addRow(self.advanced_button)
@@ -344,7 +394,9 @@ class Workbench(QMainWindow):
         advanced_form.setSpacing(8)
         form.addRow(self.advanced)
         self.advanced.hide()
-        self.advanced_button.toggled.connect(self.advanced.setVisible)
+        self._advanced_manual = False
+        self.advanced_button.toggled.connect(self._toggle_advanced)
+        self.advanced_button.clicked.connect(self._remember_advanced)
         self.rounds = QSpinBox()
         self.rounds.setRange(1, 500)
         self.rounds.setValue(12)
@@ -358,9 +410,17 @@ class Workbench(QMainWindow):
         for factor in (1, 5, 10, 25, 50):
             self.speed.addItem(f"{factor}×", factor)
         self.speed.setCurrentIndex(2)
-        advanced_form.addRow(self._label("speed"), self.speed)
-        self.mode_hint = label("", "muted", True)
-        form.addRow(self.mode_hint)
+        self.speed_caption = self._label("speed")
+        advanced_form.addRow(self.speed_caption, self.speed)
+        self.local_search = QCheckBox()
+        self.copy.bind(self.local_search.setText, "local_search")
+        self.local_search.setChecked(bool(CONFIG.get("LOCAL_SEARCH_ENABLED", True)))
+        advanced_form.addRow(self.local_search)
+        self.run_summary = label("", "muted", True)
+        form.addRow(self.run_summary)
+        self.rounds.valueChanged.connect(self._summarize_options)
+        self.samples.valueChanged.connect(self._summarize_options)
+        self.speed.currentIndexChanged.connect(self._summarize_options)
         self.start_button = self._button("start")
         self.start_button.setObjectName("primary")
         self.start_button.setMinimumHeight(40)
@@ -379,10 +439,68 @@ class Workbench(QMainWindow):
         layout.addLayout(row)
         return panel
 
+    def _remember_advanced(self):
+        self._advanced_manual = True
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_advanced_manual") and not self._advanced_manual and self.session is None:
+            self.advanced_button.setChecked(self.height() >= 810)
+
+    def _summarize_options(self):
+        text = t("run_summary", rounds=self.rounds.value(), count=self.samples.value())
+        if self.mode.currentData() == "python":
+            text += "   ·   " + self.speed.currentText()
+        self.run_summary.setText(text)
+
+    def _toggle_advanced(self, expanded):
+        self.advanced.setVisible(expanded)
+        self.run_summary.setVisible(not expanded)
+        self._advanced_icon()
+        if expanded:
+            QTimer.singleShot(0, self._show_advanced)
+        else:
+            self.control_scroll.verticalScrollBar().setValue(0)
+
+    def _show_advanced(self):
+        if self.advanced.isVisible():
+            self.control_scroll.ensureWidgetVisible(self.advanced, 0, 4)
+
+    def _advanced_icon(self):
+        kind = "up" if self.advanced_button.isChecked() else "down"
+        self.advanced_button.setIcon(line_icon(kind, PALETTES[self.preferences.resolved_theme].muted))
+
+    def _reset_gains(self):
+        for key, value in (("p", 1.), ("i", .1), ("d", .05)):
+            with QSignalBlocker(self.gains[key]):
+                self.gains[key].setValue(value)
+        self._update_preview()
+
+    def _focus_chart(self, enabled):
+        self.activity_card.setVisible(not enabled)
+        self._focus_icon()
+
+    def _focus_icon(self):
+        focused = self.focus_chart.isChecked()
+        name = t("restore_chart" if focused else "focus_chart")
+        self.focus_chart.setToolTip(name + "  (Ctrl+Shift+F)")
+        self.focus_chart.setAccessibleName(name)
+        c = PALETTES[self.preferences.resolved_theme]
+        self.focus_chart.setIcon(line_icon("shrink" if focused else "expand", c.accent if focused else c.text))
+
     def _navigate(self, index):
+        self.focus_chart.setChecked(False)
         self.tabs.setCurrentIndex(index)
         self.overview.setChecked(index == 0)
         self.history_nav.setChecked(index == 1)
+        self.logs_nav.setChecked(index == 2)
+        self._select_round()
+
+    def _select_round(self):
+        rows = self.table.selectionModel().selectedRows() if self.tabs.currentIndex() == 1 else []
+        self.plot.selected_round = self.archive.metrics[rows[0].row()]["round"] if rows else None
+        self.plot.update()
+        self._render_counts()
 
     def _preference_changed(self, kind):
         combo = self.theme_select if kind == "theme" else self.language_select
@@ -398,18 +516,24 @@ class Workbench(QMainWindow):
         with QSignalBlocker(self.theme_select):
             self.theme_select.setCurrentIndex(self.theme_select.findData(self.preferences.theme))
         self.plot.set_theme(theme)
+        self._focus_icon()
+        self._advanced_icon()
+        for metric in self.metric_cards:
+            metric.set_theme(c)
         self.response_legend.setStyleSheet(f"color: {c.accent};")
         self.target_legend.setStyleSheet(f"color: {c.target};")
         self.response_legend.setText("● " + t("actual"))
         self.target_legend.setText("┄ " + t("target"))
         for button, icon, color in ((self.overview, "response", c.sidebar_text),
                                      (self.history_nav, "history", c.sidebar_text),
+                                     (self.logs_nav, "logs", c.sidebar_text),
                                      (self.compare_button, "compare", c.sidebar_text),
                                      (self.settings_button, "settings", c.sidebar_text),
                                      (self.start_button, "play", c.accent_text),
                                      (self.stop_button, "stop", c.danger),
                                      (self.export_button, "export", c.text)):
             button.setIcon(line_icon(icon, color))
+            button.setIconSize(QSize(18, 18))
         self._render_badge()
 
     def _show_status(self, key, **values):
@@ -435,18 +559,29 @@ class Workbench(QMainWindow):
                 state = "stopping"
             elif self.session.controller.is_paused:
                 state = "paused"
-        self.badge.setText("●  " + token(state))
+        self.badge.setText("●  " + (t("preview") if self.plot.preview else token(state)))
         self.badge.setProperty("state", state)
         self.badge.style().unpolish(self.badge)
         self.badge.style().polish(self.badge)
         paused = bool(self.session and self.session.controller.is_paused)
         self.pause_button.setText(t("resume" if paused else "pause"))
         self.pause_button.setAccessibleName(self.pause_button.text())
-        self.pause_button.setIcon(line_icon("resume" if paused else "pause", PALETTES[self.preferences.resolved_theme].text))
+        c = PALETTES[self.preferences.resolved_theme]
+        self.pause_button.setIcon(line_icon("resume" if paused else "pause", c.accent_text if self.session else c.text))
 
     def _render_counts(self):
-        self.sample_label.setText(t("samples", count=self.archive.count, round=self._round) +
-                                  (t("plot_limit") if self.archive.count > 6000 else ""))
+        summary = t("samples", count=self.archive.count, round=self._round)
+        if self.archive.count > 6000:
+            summary += t("plot_limit")
+        if self.plot.preview:
+            summary = t("preview_source")
+        elif self.plot.selected_round is not None:
+            selected = self.plot.selected_round
+            visible = any(sample.get("round") == selected for sample in self.plot.visible_samples())
+            summary = t("selected_round" if visible else "hidden_round", index=selected)
+        self.sample_label.setText(summary)
+        self.hover_hint.setVisible(self.archive.count <= 6000 and self.plot.selected_round is None)
+        self.hover_hint.setText(t("select_hint" if self.tabs.currentIndex() == 1 and self._round else "hover_hint"))
         seconds = self._elapsed_seconds
         self.elapsed.setText(t("elapsed", time=f"{seconds // 60:02d}:{seconds % 60:02d}"))
 
@@ -463,6 +598,7 @@ class Workbench(QMainWindow):
     def _render_pid(self):
         formula_parameters = self.archive.result.get("final_parameters")
         note = self._verification_note()
+        self.current_pid.setVisible(bool(self._last_sample or note))
         if note:
             note = "\n" + note
         if formula_parameters is None and self._last_sample:
@@ -501,6 +637,9 @@ class Workbench(QMainWindow):
                 message = t("analysis_hardware")
             elif mode == "simulink":
                 message = t("simulink_hint")
+            elif self.plot.preview and self.strategy.currentData() == "offline":
+                last = self.plot.preview[-1]
+                message = t("preview_readout", target=last["setpoint"], pv=last["input"], error=last["error"]) + "\n\n" + t("preview_guide")
             elif self.strategy.currentData() == "ai":
                 message = t("ai_hint", model=CONFIG.get("LLM_MODEL_NAME", ""))
             else:
@@ -544,12 +683,14 @@ class Workbench(QMainWindow):
         position, at_end = scroll.value(), scroll.value() == scroll.maximum()
         self.logs.setPlainText("\n".join(self._log_text(event) for event in self._log_events))
         scroll.setValue(scroll.maximum() if at_end else position)
+        self._summarize_options()
         self._render_analysis()
         self._render_pid()
         self._render_counts()
         self._render_status()
         self._update_mode_hint()
         self._theme_changed(self.preferences.resolved_theme)
+        self._metric_labels()
 
     def _refresh_ports(self):
         current = self.port.currentText() or str(CONFIG.get("SERIAL_PORT", "DEMO"))
@@ -595,6 +736,12 @@ class Workbench(QMainWindow):
         self.port_caption.setVisible(mode == "hardware")
         self.port_container.setVisible(mode == "hardware")
         self.probe_button.setVisible(mode == "hardware")
+        self.gain_group.setVisible(mode == "python" and not CONFIG.get("CONTROLLER_SPEC"))
+        self._summarize_options()
+        self._update_preview()
+        self.speed_caption.setVisible(mode == "python")
+        self.speed.setVisible(mode == "python")
+        self.local_search.setVisible(mode == "python")
         self.speed.setEnabled(mode == "python")
         self.local_search.setEnabled(mode == "python")
         for widget in self.gains.values():
@@ -603,8 +750,49 @@ class Workbench(QMainWindow):
         self.strategy.setEnabled(mode == "python")
         self._update_mode_hint()
 
+    def _metric_labels(self):
+        pv, mae = self.metric_cards[:2]
+        if self.plot.preview:
+            pv.title.setText(t("preview_pv"))
+            pv.hint.setText(f"SP  {self.setpoint.value():g}")
+            mae.hint.setText(t("preview_mae"))
+        else:
+            pv.title.setText(t("pv"))
+            if not self._last_sample:
+                pv.hint.setText(t("waiting"))
+            mae.hint.setText(t("round_hint"))
+
+    def _update_preview(self):
+        # A private, deterministic model run. Never enqueue events or touch the archive.
+        if self.session or self._finished or self.archive.count:
+            return
+        self.plot.preview = []
+        if self.mode.currentData() == "python" and not CONFIG.get("CONTROLLER_SPEC"):
+            from desktop.preview import preview_response
+            self.plot.preview, metrics = preview_response(
+                self.setpoint.value(), *(self.gains[k].value() for k in "pid"),
+            )
+            self.metric_cards[0].value.setText(f"{self.plot.preview[-1]['input']:.2f}")
+            self._set_round_metrics(metrics)
+            if self.setpoint.value() <= 0:
+                self.metric_cards[2].value.setText("—")
+        else:
+            for widget in self.metric_cards:
+                widget.value.setText("—")
+        self._metric_labels()
+        self._render_analysis()
+        self._render_badge()
+        self._render_counts()
+        self.plot.update()
+
+    def _set_round_metrics(self, values):
+        for metric, key in zip(self.metric_cards[1:], ("avg_error", "overshoot", "steady_state_error")):
+            suffix = "%" if key == "overshoot" else ""
+            metric.value.setText(f"{values[key]:.2f}{suffix}")
+
     def _range_changed(self):
         self.plot.window_seconds = self.range_select.currentData()
+        self._render_counts()
         self.plot.update()
 
     def compare_runs(self):
@@ -662,6 +850,7 @@ class Workbench(QMainWindow):
         except ValueError as exc:
             warning(self, t("check_run"), self._safe_text(exc))
             return
+        self.table.clearSelection()
         self.archive.close()
         self.archive = SessionArchive()
         self.plot.clear()
@@ -676,6 +865,7 @@ class Workbench(QMainWindow):
         self._round = 0
         self._latest_pid = None
         self._last_sample = None
+        self._metric_labels()
         self._last_phase = "connecting"
         self._elapsed_seconds = 0
         self._render_pid()
@@ -693,9 +883,22 @@ class Workbench(QMainWindow):
                        self.samples, self.speed, self.settings_button, self.formula_button, self.local_search, *self.gains.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)
+        self.start_button.setVisible(not active)
+        if active:
+            self.gain_group.hide()
+            if not self._advanced_manual:
+                self.advanced_button.setChecked(False)
         self.pause_button.setEnabled(active)
         self.stop_button.setEnabled(active)
+        self.pause_button.setObjectName("primary" if active else "")
+        self.pause_button.style().unpolish(self.pause_button)
+        self.pause_button.style().polish(self.pause_button)
         self.apply_setpoint.setEnabled(active)
+        self.apply_setpoint.setVisible(active)
+        self.progress.setVisible(active)
+        self.reset_gains.setEnabled(not active)
+        if active:
+            self.control_scroll.verticalScrollBar().setValue(0)
         self._render_badge()
         if not active:
             self._mode_changed()
@@ -764,7 +967,7 @@ class Workbench(QMainWindow):
             if not all(math.isfinite(value) for value in values.values()):
                 return
             event = {**event, **values}
-            if not self.plot.add_sample(event):
+            if not self.plot.add_sample({**event, "round": self.archive.round}):
                 return
             self.archive.sample(event)
             self._last_sample = dict(event)
@@ -775,15 +978,17 @@ class Workbench(QMainWindow):
             self.archive.metrics.append(dict(event))
             self._round = event["round"]
             self.archive.round = self._round + 1
-            for card_widget, key, suffix in zip(self.metric_cards[1:], ("avg_error", "overshoot", "steady_state_error"), ("", "%", "")):
-                card_widget.value.setText(f"{event[key]:.2f}{suffix}")
+            self._set_round_metrics(event)
             row = self.table.rowCount()
             self.table.insertRow(row)
             values = [str(event["round"]), f"{event['avg_error']:.3f}", f"{event['steady_state_error']:.3f}",
                       f"{event['overshoot']:.2f}", token(event["status"]), str(event["stable_rounds"])]
             for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(value))
-            self.table.scrollToBottom()
+                item = QTableWidgetItem(value)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(row, column, item)
+            if self.plot.selected_round is None:
+                self.table.scrollToBottom()
             self.progress.setValue(event["round"])
         elif kind == "decision":
             self._analysis_event = {**event, "analysis_summary": self._safe_text(event.get("analysis_summary", "")),
@@ -811,6 +1016,7 @@ class Workbench(QMainWindow):
             if not self.session or not (self.session.controller.is_paused or self.session.controller.should_stop):
                 self._show_status("runtime", message=message)
             if phase == "error":
+                self._navigate(0)
                 self._analysis_event = {"type": "error", "message": message}
                 self._render_analysis()
         elif kind == "session_finished":
