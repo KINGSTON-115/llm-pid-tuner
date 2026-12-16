@@ -466,6 +466,7 @@ def test_final_parameters_are_not_silently_assumed_verified(app, window):
     window._event({"type": "session_finished", "result": {"final_pid": {"p": 1, "i": 0, "d": 0},
                                                          "final_pid_verified": False}})
     assert "未验证" in window.current_pid.text()
+    assert "未验证" in window.statusBar().currentMessage()
     window._event({"type": "session_finished", "result": {"final_parameters": {"gain": 1},
                                                          "final_parameters_verified": True}})
     assert "已采样评估" in window.current_pid.text()

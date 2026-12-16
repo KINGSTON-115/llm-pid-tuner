@@ -424,6 +424,8 @@ class Workbench(QMainWindow):
             if key == "finished_hint":
                 values = {"reason": token(values["reason"])}
             message = t(key, **values)
+        if key == "finished_hint" and (note := self._verification_note()):
+            message += "  ·  " + note
         self.statusBar().showMessage(message)
 
     def _render_badge(self):
@@ -448,13 +450,21 @@ class Workbench(QMainWindow):
         seconds = self._elapsed_seconds
         self.elapsed.setText(t("elapsed", time=f"{seconds // 60:02d}:{seconds % 60:02d}"))
 
-    def _render_pid(self):
+    def _verification_note(self):
         result = self.archive.result
-        formula_parameters = result.get("final_parameters")
-        note = ""
-        if formula_parameters is not None or result.get("final_pid"):
-            verified = result.get("final_parameters_verified" if formula_parameters is not None else "final_pid_verified")
-            note = "\n" + t("evaluated" if verified else "unevaluated")
+        if result.get("final_parameters") is not None:
+            verified = result.get("final_parameters_verified")
+        elif result.get("final_pid"):
+            verified = result.get("final_pid_verified")
+        else:
+            return ""
+        return t("evaluated" if verified else "unevaluated")
+
+    def _render_pid(self):
+        formula_parameters = self.archive.result.get("final_parameters")
+        note = self._verification_note()
+        if note:
+            note = "\n" + note
         if formula_parameters is None and self._last_sample:
             formula_parameters = self._last_sample.get("parameters")
         if formula_parameters is not None:
