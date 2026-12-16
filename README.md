@@ -1,84 +1,105 @@
-# LLM-PID-Tuner
+<h1 align="center"><img src="docs/assets/pid.svg" width="32" height="32" alt=""> LLM-PID-Tuner</h1>
 
-用大语言模型辅助 PID 调参：从响应数据提出参数建议，复测效果，保留有效结果，变差时回退。
-适用于温控、电机和其他已有 PID 闭环的控制对象。
+<p align="center">
+  <strong>用大模型自动调 PID，逐轮验证效果。</strong><br>
+  先做温控仿真，再接控制板或 Simulink。
+</p>
 
-**[下载桌面版 v2.5.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0)** · **[下载 Agent Skill DLC v1.0.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/skill-pid-tuning-v1.0.0)** · [English](docs/en-US/README.md)
+<p align="center">
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip"><img src="docs/assets/windows.svg" alt="下载 Windows x64 桌面版 v2.5.0（ZIP）" height="38"></a>&nbsp;
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip"><img src="docs/assets/skill.svg" alt="下载独立 Agent Skill v1.0.0（ZIP）" height="38"></a>
+</p>
 
-## Star History
+<p align="center">
+  <a href="docs/en-US/README.md">English</a> ·
+  <a href="#桌面版快速开始">快速开始</a> ·
+  <a href="#接入大模型">接模型</a> ·
+  <a href="#用在自己的项目里">接硬件</a> ·
+  <a href="#从源码运行">源码</a> ·
+  <a href="https://b23.tv/WVUuIFb">视频</a>
+</p>
 
-<a href="https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&theme=dark&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
- </picture>
-</a>
+<picture>
+  <source media="(max-width: 540px)" srcset="docs/assets/response-zh-small.png">
+  <img src="docs/assets/response-zh.png" width="100%" alt="同一个温控仿真从 20 °C 加热，目标 200 °C。60 秒时，初始参数达到 138.8 °C，离线调参后达到 199.9 °C。">
+</picture>
 
-## 选择你的用法
+<details>
+<summary>查看两组 PID 参数和原始数据</summary>
 
-| 你想做什么 | 从这里开始 |
-| --- | --- |
-| 直接体验调参，无需硬件或 API Key | [Windows 桌面版](#桌面版快速开始)，选择离线规则仿真 |
-| 让现有 agent 分析数据、规划调参实验 | [PID Tuning Skill DLC](#agent-skill-dlc) |
-| 接入 Arduino / ESP32 等控制板 | [硬件与接口配置](docs/zh-CN/CONFIGURATION.md) |
-| 调整已有 Simulink 模型 | [MATLAB / Simulink 指南](docs/zh-CN/MATLAB_GUIDE.md) |
-| 修改代码或跟进开发 | [从源码运行](#从源码运行) |
+用桌面版 v2.5.0 的默认参数跑完 12 轮离线调参，再分别固定两组参数，从 20 °C 重新加热 60 秒。两次仿真的目标都是 200 °C，采样间隔 0.2 秒，噪声种子均为 0。
 
-## Agent Skill DLC
+| 参数组 | Kp | Ki | Kd | 第 60 秒温度 |
+| :--- | ---: | ---: | ---: | ---: |
+| 初始 | 1 | 0.1 | 0.05 | 138.8 °C |
+| 调参后 | 3.8147 | 0.3434 | 0.05 | 199.9 °C |
 
-**把调参方法带到你正在使用的 agent。** 独立 `pid-tuning/` 文件夹保留了控制器公式与单位检查、
-循证调参、参数边界、小步实验、复测和回退，附 CSV 分析、离线仿真与参数检查工具。
-无需安装主程序或额外配置模型 API；随包脚本仅需 Python 3.10+ 标准库。
+图中使用未舍入的参数。这是一次仿真示例，不是实机推荐值，也没有调用大模型。[查看 301 个采样点](docs/assets/thermal-step.csv) · [查看仿真模型](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/sim/model.py)
 
-1. [下载 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip)，解压得到 `pid-tuning/`。
-2. 将整个文件夹放入 agent 配置的 skills 目录并重新加载；不支持自动发现时，让 agent 直接读取其中的 `SKILL.md`。
-3. 在支持 `$skill-name` 的宿主中使用：
-
-```text
-使用 $pid-tuning 分析这份温控 CSV，比较各轮超调和尾部误差，给出下一轮的小步实验。
-```
-
-[完整安装与使用指南](docs/zh-CN/SKILL_DLC.md) · [Skill 源码](https://github.com/KINGSTON-115/llm-pid-tuner/tree/skill-pid-tuning-v1.0.0/skills/pid-tuning)
-
-DLC 独立发布；随包脚本只做离线计算，实际设备连接由现有授权工具负责。
+</details>
 
 ## 桌面版快速开始
 
-1. 从 [v2.5.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0) 下载 `llm-pid-tuner-v2.5.0-windows-x64.zip`。
-2. **完整解压到可写目录**，打开 `llm-pid-tuner-desktop.exe`，保留同目录的 `_internal`。
-3. 保持“本地热系统仿真 / 离线规则体验”，点击“开始调参”。无需安装 Python、连接硬件或填写 API Key。
+<a id="star-history" href="https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&theme=dark&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+   <img align="right" width="35%" alt="Star History Chart" src="https://api.star-history.com/chart?repos=KINGSTON-115/llm-pid-tuner&type=date&legend=top-left&sealed_token=-jtUW5cYPUGqtvzDDldf5jRjkZ9FU85x0zaizpza3zjIAlZIoIUNaY6zI2Y-P_qec8vzQV1SHDj4IrEjoEy5AXn45k_NshJEaS54lWWwWs0cH82DHkARXQ" />
+ </picture>
+</a>
 
-桌面版支持实时曲线、中英文切换、白昼 / 暗黑主题及 CSV / JSON 导出。
-需要 AI 调参时，在“连接设置”填写模型接口，再选择“AI 自动调参”；连接设备或模型时选择串口或 Simulink 模式。
-升级时可将原来的 `config.json` 复制到新目录。
+**无需安装 Python、连接硬件或填写 API Key。**
 
-详细操作见 [桌面工作台指南](docs/zh-CN/DESKTOP_GUIDE.md)。同包也提供终端入口：
+1. 下载 [Windows x64 版](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip)，**完整解压**到可写目录，保留 `_internal`。
+2. 双击 `llm-pid-tuner-desktop.exe`，保留默认的「本地热系统仿真」和「离线规则体验」。
+3. 点 **开始调参**，看绿色曲线怎样接近目标虚线。打开 **轮次记录**，比较每轮的误差和超调。
 
-```powershell
-.\llm-pid-tuner.exe --tui       # 终端模式选择
-.\llm-pid-tuner.exe sim         # 仿真 TUI
-.\llm-pid-tuner.exe tune COM5   # 串口调参
+[桌面指南](docs/zh-CN/DESKTOP_GUIDE.md) · [v2.5.0 发布说明](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-zh-dark.png">
+  <img src="docs/assets/workbench-zh-light.png" alt="桌面版 v2.5.0：左侧查看轮次，中央显示温度和控制输出，右侧开始调参，下方显示回退原因。" width="100%">
+</picture>
+
+**最后一轮不一定最好。** 上图中，第 12 轮的平均误差比第 10 轮大，程序回退到了第 10 轮的参数。
+
+写实验报告时，记得在下一次运行前点 **导出结果**。用 CSV 画曲线，用 JSON 查看每轮指标和最终参数。
+
+## 接入大模型
+
+打开 **连接设置**，填写接口协议、API 地址、模型名称和密钥。保存后把「调参策略」切换为 **AI 自动调参**，在同一个温控仿真里再跑一次。
+
+模型根据采样数据给出新的 Kp、Ki、Kd，程序限制每次调整幅度，再用下一轮数据验证。对照 **调参分析** 和 **轮次记录** 看看：升温快了，超调有没有变大？
+
+支持 OpenAI 兼容接口、Claude 原生接口、OrcaRouter，以及 Ollama、LM Studio 等本地服务。[查看各接口填写示例](docs/zh-CN/CONFIGURATION.md#模型接口) · [设置参数边界](docs/zh-CN/CONFIGURATION.md#调参偏好与护栏)
+
+> 在线模型可能收费。密钥保存在本机 `config.json`，分享配置或求助时请先移除密钥。
+
+## 用在自己的项目里
+
+| 手头有什么 | 怎么开始 |
+| :--- | :--- |
+| Arduino、ESP32 等控制板 | 先核对[串口数据格式](docs/zh-CN/CONFIGURATION.md#串口硬件)和[示例固件](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/firmware.cpp)，确认固件能上报数据、接收参数，再选「串口硬件」。 |
+| 已有 Simulink 模型 | 按 [MATLAB / Simulink 指南](docs/zh-CN/MATLAB_GUIDE.md)安装匹配的 MATLAB Engine，指定模型、PID 块和输出信号。 |
+| 只有一份实验 CSV | 把数据交给已有的 AI 助手，用下面的 [Agent Skill](#agent-skill-dlc) 分析，不必安装桌面版。 |
+
+> [!WARNING]
+> 实机调参会写入参数，请全程值守，保留独立限温、传感器故障保护和物理断电手段。**软件的「停止」只结束上位机调参，不是设备急停。**
+
+### Agent Skill DLC
+
+[下载独立 Skill v1.0.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip)，把解压后的 `pid-tuning/` 放进助手的 skills 目录并重新加载。也可以让助手直接读取其中的 `SKILL.md`。在支持 `$skill-name` 的助手里，附上 CSV 后试试：
+
+```text
+用 $pid-tuning 比较这几轮温控数据。哪一轮超调最小？如果还想缩短升温时间，
+下一轮只改一个参数，你建议改哪个？什么情况下应该退回原值？
 ```
 
-## 配置与调参
-
-桌面版通过“连接设置”填写接口和串口；源码运行可参考
-[`config.example.json`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json)。
-AI 模式支持 OpenAI 兼容接口、Claude 原生接口、OrcaRouter，以及 Ollama / LM Studio 等本地服务。
-**离线规则体验不需要模型服务。**
-
-[配置指南](docs/zh-CN/CONFIGURATION.md)集中说明模型接口、硬件协议、代理、CSV 导出、参数护栏和常见问题。
-Simulink 的模型准备、块路径、双控制器及 MATLAB Engine 安装见 [专门指南](docs/zh-CN/MATLAB_GUIDE.md)。
-
-调参时可以表达“限制超调”或“优先响应速度”等偏好。程序结合响应数据给出建议，
-通过限幅与复测决定是否保留；达到配置的验收标准后保持参数观察，避免继续过调。
-最终参数需要在实际工况中验证，再写入固件或控制器配置。
+[安装与示例](docs/zh-CN/SKILL_DLC.md) · [Skill 源码](https://github.com/KINGSTON-115/llm-pid-tuner/tree/skill-pid-tuning-v1.0.0/skills/pid-tuning) · 随包脚本只做离线计算，使用 Python 3.10+ 标准库。
 
 ## 从源码运行
 
-使用 **Python 3.10+**；Simulink 模式还需匹配本机 MATLAB Engine 支持的 Python 版本。
-`dev` 是默认开发分支；复现桌面发布版使用 `v2.5.0` 标签。`main` 同步用户文档，源码可能落后于发布标签。
+使用 **Python 3.10+**。默认开发分支是 `dev`；复现上面的发布版请将 `dev` 换成 `v2.5.0`。`main` 同步用户文档，代码可能较旧。
 
 ```bash
 git clone -b dev https://github.com/KINGSTON-115/llm-pid-tuner.git
@@ -87,33 +108,27 @@ python -m pip install -r requirements.txt
 python launcher.py
 ```
 
-其他入口：
+<details>
+<summary>终端命令、配置文件与故障排查</summary>
 
 ```bash
-python simulator.py              # 仿真 TUI，AI 调参需先配置模型接口
-python tuner.py                  # 串口调参
-python doctor.py                 # 检查配置与连接
+python launcher.py --tui      # 选择终端模式
+python launcher.py sim        # 仿真调参
+python launcher.py tune COM5  # 串口调参，请替换为实际端口
+python simulator.py --plain   # 纯文本仿真
+python doctor.py              # 检查配置和连接
 ```
 
-纯文本输出可用 `python simulator.py --plain`；指定英文可用 `--lang en`。
-控制器实现、串口协议与系统辨识入口见 [项目说明](docs/zh-CN/PROJECT_DOC.md)。
+Windows 发布包中，把 `python launcher.py` 换成 `.\llm-pid-tuner.exe`。升级时可将自己的 `config.json` 复制到新目录。
 
-## 文档
+[配置模板](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json) · [故障排查](docs/zh-CN/CONFIGURATION.md#常见问题) · [项目原理与串口协议](docs/zh-CN/PROJECT_DOC.md)
 
-| 文档 | 内容 |
-| --- | --- |
-| [Skill DLC 指南](docs/zh-CN/SKILL_DLC.md) | 安装、迁移、离线示例与独立发布 |
-| [桌面工作台](docs/zh-CN/DESKTOP_GUIDE.md) | 界面、运行控制、导出与打包 |
-| [配置指南](docs/zh-CN/CONFIGURATION.md) | 接口、硬件、参数与故障排查 |
-| [MATLAB / Simulink](docs/zh-CN/MATLAB_GUIDE.md) | 模型准备、Engine 安装与多控制器 |
-| [项目说明](docs/zh-CN/PROJECT_DOC.md) | 核心模块、协议和调参流程 |
-| [版本发布](https://github.com/KINGSTON-115/llm-pid-tuner/releases) | 下载、更新说明和历史版本 |
+</details>
 
-真实设备调参需有人值守，并保留限温、传感器异常保护和物理断电手段。
-软件中的“停止”结束上位机调参，不等同于设备急停。
+开发分支还可以试用[增量式 PID、前馈、一阶 LADRC 和自定义控制公式](https://github.com/KINGSTON-115/llm-pid-tuner/blob/dev/docs/custom-controller-dev.md)，这些功能不在 v2.5.0 安装包里。
 
 ## 交流与教程
 
-QQ 1 群：**1082281492** · [B 站教程](https://b23.tv/WVUuIFb) · [YouTube 教程](https://youtu.be/Giruc9kN53Y)
+调不稳？带上**控制对象、采样周期、目标值和一张响应曲线**，说说你想改善什么。这样大家更容易帮你判断下一步该改哪里。
 
-[MIT License](LICENSE)
+QQ 1 群 **1082281492** · [B 站教程](https://b23.tv/WVUuIFb) · [YouTube](https://youtu.be/Giruc9kN53Y) · [提交问题](https://github.com/KINGSTON-115/llm-pid-tuner/issues) · [所有版本](https://github.com/KINGSTON-115/llm-pid-tuner/releases) · [MIT](LICENSE)
