@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip"><img src="../assets/windows.svg" alt="Download the Windows x64 desktop app v2.5.0 (ZIP)" height="38"></a>&nbsp;
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip"><img src="../assets/windows.svg" alt="Download the Windows x64 desktop app v2.6.0 (ZIP)" height="38"></a>&nbsp;
   <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip"><img src="../assets/skill.svg" alt="Download the standalone Agent Skill v1.0.0 (ZIP)" height="38"></a>
 </p>
 
@@ -27,14 +27,14 @@
 <details>
 <summary>See both sets of gains and the raw data</summary>
 
-We ran 12 rounds with the default **offline rules** in desktop v2.5.0, then tested each fixed set of gains in a fresh 60-second run. Both runs started at 20 °C with a 200 °C target, a 0.2 s sample interval and noise seed 0.
+We ran 12 rounds with the default **offline rules** in desktop v2.6.0, then tested each fixed set of gains in a fresh 60-second run. Both runs started at 20 °C with a 200 °C target, a 0.2 s sample interval and noise seed 0.
 
 | Gains | Kp | Ki | Kd | Temperature at 60 s |
 | :--- | ---: | ---: | ---: | ---: |
 | Initial | 1 | 0.1 | 0.05 | 138.8 °C |
 | Tuned | 3.8147 | 0.3434 | 0.05 | 199.9 °C |
 
-The simulation used unrounded gains. No LLM was involved. These are example values, not settings for real hardware. [View all 301 samples](../assets/thermal-step.csv) · [Simulation model](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/sim/model.py)
+The simulation used unrounded gains. No LLM was involved. These are example values, not settings for real hardware. [View all 301 samples](../assets/thermal-step.csv) · [Simulation model](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/sim/model.py)
 
 </details>
 
@@ -50,18 +50,18 @@ The simulation used unrounded gains. No LLM was involved. These are example valu
 
 **No Python, hardware or API key needed.**
 
-1. Download the [Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.5.0/llm-pid-tuner-v2.5.0-windows-x64.zip). **Extract the whole archive** to a writable folder. Keep `_internal` next to the executables.
+1. Download the [Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip). **Extract the whole archive** to a writable folder. Keep `_internal` next to the executables.
 2. Open `llm-pid-tuner-desktop.exe`. Leave **Thermal simulation** and **Offline rules** selected.
 3. Click **Start tuning**. Watch the green line approach the dashed setpoint. Open **Round history** to compare error and overshoot.
 
-[Desktop guide](DESKTOP_GUIDE.md) · [v2.5.0 release notes](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.5.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
+[Desktop guide](DESKTOP_GUIDE.md) · [v2.6.0 release notes](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/workbench-en-dark.png">
-  <img src="../assets/workbench-en-light.png" alt="Desktop v2.5.0 showing the temperature trace, controller output, tuning controls and a rollback to round 10." width="100%">
+  <img src="../assets/workbench-en-light.png" alt="Desktop v2.6.0 showing the temperature trace, controller output, tuning controls and a rollback to round 10." width="100%">
 </picture>
 
-**The last round isn't always the best.** Here, round 12 had a higher mean error than round 10, so the tuner restored the gains from round 10.
+**The last round isn't always the best.** Here, round 12 had a higher mean error than round 10, so the tuner restored the gains from round 10. They still show as unverified because there was no new round after the rollback.
 
 Before starting another run, click **Export**. Use the CSV to plot the samples and the JSON to review each round and the final gains.
 
@@ -69,7 +69,7 @@ Before starting another run, click **Export**. Use the CSV to plot the samples a
 
 Open **Connections** and enter the protocol, API URL, model name and key. Save, switch the strategy to **AI tuning**, and run the same thermal simulation again.
 
-The model suggests Kp, Ki and Kd based on measured responses. The tuner limits gain changes and checks the response in the next round. Read **Analysis** for the reasoning, then check **Round history**: did the faster response come at the cost of more overshoot?
+The model suggests parameter changes based on measured responses. The tuner limits each change. In thermal simulation, it tries proposals locally before verifying them in the next round. Read **Analysis** for the reasoning, then check **Round history**: did the faster response come at the cost of more overshoot?
 
 Use an OpenAI-compatible endpoint, the native Claude API, OrcaRouter, or a local service such as Ollama or LM Studio. [Provider examples](CONFIGURATION.md#model-apis) · [Set gain limits](CONFIGURATION.md#tuning-preferences-and-bounds)
 
@@ -79,9 +79,10 @@ Use an OpenAI-compatible endpoint, the native Claude API, OrcaRouter, or a local
 
 | What you have | Where to start |
 | :--- | :--- |
-| An Arduino, ESP32 or another board | Check the [serial format](CONFIGURATION.md#serial-hardware) and [example firmware](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/firmware.cpp) before selecting **Serial hardware**. The firmware must report measurements and accept gain changes. |
+| A different controller | In thermal simulation, switch **Classic PID** to Incremental PID, Feedforward PID or first-order LADRC. You can also [import a custom formula](DESKTOP_GUIDE.md#try-another-controller). |
+| An Arduino, ESP32 or another board | Check the [serial format](CONFIGURATION.md#serial-hardware) and [example firmware](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/firmware.cpp) before selecting **Serial hardware → Check telemetry**. The firmware must report measurements and accept gain changes. |
 | A Simulink model | Follow the [MATLAB / Simulink guide](MATLAB_GUIDE.md) to install a compatible MATLAB Engine, select your model and specify the PID block and output signal. |
-| A CSV from an earlier experiment | Use the [Agent Skill](#agent-skill-dlc) below with your existing AI assistant. No desktop installation required. |
+| A CSV from an earlier experiment | Open **Compare runs** offline or use the [Agent Skill](#agent-skill-dlc) with your existing AI assistant. |
 
 > [!WARNING]
 > Hardware tuning writes gains to the device. Supervise it and keep independent temperature limits, sensor fault protection and a physical power cutoff. **Stop ends host-side tuning. It is not an emergency stop.**
@@ -99,7 +100,7 @@ To heat up faster, which single gain would you change next, and when would you r
 
 ## Run from source
 
-Use **Python 3.10+**. The default development branch is `dev`. Substitute `v2.5.0` for `dev` to reproduce the desktop release. The code on `main` can lag behind its documentation.
+Use **Python 3.10+**. The default development branch is `dev`. Substitute `v2.6.0` for `dev` to reproduce the desktop release. The code on `main` can lag behind its documentation.
 
 ```bash
 git clone -b dev https://github.com/KINGSTON-115/llm-pid-tuner.git
@@ -121,11 +122,9 @@ python doctor.py              # Check configuration and connectivity
 
 In the Windows bundle, replace `python launcher.py` with `.\llm-pid-tuner.exe`. To upgrade, copy your `config.json` into the new folder.
 
-[Example configuration](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json) · [Troubleshooting](CONFIGURATION.md#troubleshooting) · [Architecture and serial protocol](PROJECT_DOC.md)
+[Example configuration](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/config.example.json) · [Troubleshooting](CONFIGURATION.md#troubleshooting) · [Architecture and serial protocol](PROJECT_DOC.md)
 
 </details>
-
-You can also try [incremental PID, feedforward, first-order LADRC and custom controller formulas](https://github.com/KINGSTON-115/llm-pid-tuner/blob/dev/docs/custom-controller-dev.md) on `dev` (guide in Chinese). These are not included in the v2.5.0 download.
 
 ## Community and tutorials
 

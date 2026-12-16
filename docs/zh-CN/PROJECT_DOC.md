@@ -209,17 +209,10 @@ LLM 的建议很有价值，但模型输出可能不稳定，因此需要：
 
 ## 7. 打包说明
 
-Windows 可执行文件由 `PyInstaller` 打包生成，入口是 `launcher.py`。
+Windows x64 ZIP 由 PyInstaller 使用 `llm-pid-tuner-desktop.spec` 构建。完整解压，两个入口共享 `_internal`，不能只复制单个 EXE：
 
-`launcher.py` 会在启动时分流到两条路径：
-
-- `tuner.py`：真实硬件调参
-- `simulator.py`：本地仿真 / TUI
-
-当前发布策略更适合面向终端用户：
-
-- 源码保留给开发者
-- `exe` 保留给直接使用者
+- `llm-pid-tuner-desktop.exe`：打开原生工作台（`desktop_main.pyw`）。
+- `llm-pid-tuner.exe`：终端启动器（`launcher.py`）。不带参数打开桌面；使用 `sim` 进入仿真，`tune COM5` 进入串口调参，或用 `--tui` 打开终端菜单。
 
 ## 8. 推荐维护原则
 
@@ -238,4 +231,4 @@ Windows 可执行文件由 `PyInstaller` 打包生成，入口是 `launcher.py`�
 - [README.md](../../README.md)
 - [RELEASE_NOTES.md](RELEASE_NOTES.md)
 
-这两份文档已经按“先下载 exe，再配置，再连接硬件”的顺序写好了。
+这两份文档已经按“先下载并解压 ZIP，再配置，再连接硬件”的顺序写好了。

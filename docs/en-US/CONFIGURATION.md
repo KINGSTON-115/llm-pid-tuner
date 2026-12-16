@@ -2,7 +2,7 @@
 
 [Back to the overview](README.md) · [中文](../zh-CN/CONFIGURATION.md)
 
-This guide covers desktop v2.5.0 and subsequent `dev` versions. Run source from a
+This guide covers desktop v2.6.0 and subsequent `dev` versions. Run source from a
 release tag or `dev`; older code on `main` may lack released features.
 See the [DLC guide](SKILL_DLC.md) for Agent Skill installation and data requirements.
 
@@ -10,7 +10,7 @@ See the [DLC guide](SKILL_DLC.md) for Agent Skill installation and data requirem
 
 The desktop EXE reads `config.json` beside the executable; source runs use the current
 working directory. Defaults are created on first run. Edit common fields in desktop
-**Connection settings** and consult the [v2.5.0 template](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/config.example.json)
+**Connection settings** and consult the [v2.6.0 template](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/config.example.json)
 for advanced fields. Environment variables override matching file settings on restart.
 The file stores API credentials; remove keys before sharing configuration or logs.
 
@@ -90,7 +90,7 @@ Source / TUI runs can use automatic port selection:
 }
 ```
 
-The default protocol follows [`firmware.cpp`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.5.0/firmware.cpp):
+The default protocol follows [`firmware.cpp`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/firmware.cpp):
 
 ```text
 timestamp_ms,setpoint,input,pwm,error,p,i,d
@@ -111,7 +111,7 @@ for telemetry, parameter commands, and multiple-controller details.
 Interactive entry points with a pre-tuning dialog accept preferences such as “keep
 overshoot below 5%” or “prioritize stability.” These guide model suggestions; configure
 actual acceptance thresholds and parameter bounds for your plant as well.
-Source prompts live in [`llm/prompts.py`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/dev/llm/prompts.py):
+Source prompts live in [`llm/prompts.py`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/llm/prompts.py):
 `_BASE_SYSTEM_PROMPT` holds the shared strategy and `_MODE_NOTES` the mode-specific guidance.
 
 | Setting | Purpose |
