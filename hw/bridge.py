@@ -354,6 +354,9 @@ class SerialBridge:
                 return None
 
             sample = self._make_base_sample("csv")
+            # Base samples contain cached gains even when the device omits them.
+            sample["pid_reported"] = len(parts) >= 8
+            sample["secondary_pid_reported"] = len(parts) >= 11
             sample.update(
                 {
                     "timestamp": values[0],

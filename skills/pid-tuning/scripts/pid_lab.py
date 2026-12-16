@@ -34,15 +34,16 @@ def json_number(value, name):
     return number(value, name)
 
 
-def load_json(path):
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"Duplicate JSON key: {key}")
-            result[key] = value
-        return result
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        result[key] = value
+    return result
 
+
+def load_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
 
 
@@ -51,7 +52,7 @@ def exact_keys(value, keys, name):
         raise ValueError(f"{name} requires exactly: {', '.join(sorted(keys))}")
 
 
-def read_segments(path):
+def read_segments(path, *, max_samples=None, max_segments=None):
     segments = []
     carried = {"session_id": "", "round": "", "mode": "", "setpoint": ""}
     previous_signature = None
@@ -60,9 +61,16 @@ def read_segments(path):
         fields = reader.fieldnames or []
         if len(set(fields)) != len(fields):
             raise ValueError("Duplicate CSV header")
-        if not {"timestamp_ms", "setpoint", "input"}.issubset(fields):
-            raise ValueError("CSV requires timestamp_ms,setpoint,input headers")
-        for row in reader:
+        # Desktop archives label milliseconds as timestamp; never guess the unit
+        # from magnitude or silently choose between two clocks.
+        clocks = [key for key in ("timestamp_ms", "timestamp", "time_s") if key in fields]
+        if len(clocks) != 1 or not {"setpoint", "input"}.issubset(fields):
+            raise ValueError("CSV requires one time column (timestamp_ms, timestamp or time_s), setpoint and input")
+        clock = clocks[0]
+        scale = 1.0 if clock == "time_s" else 1000.0
+        for count, row in enumerate(reader, 1):
+            if max_samples is not None and count > max_samples:
+                raise ValueError("CSV sample limit exceeded")
             line = reader.line_num
             if None in row or any(value is None for value in row.values()):
                 raise ValueError(f"Malformed CSV row at line {line}")
@@ -77,7 +85,7 @@ def read_segments(path):
                 if row.get(key):
                     carried[key] = row[key]
             sample = {
-                "time_s": number(row["timestamp_ms"], f"timestamp at line {line}") / 1000.0,
+                "time_s": number(row[clock], f"timestamp at line {line}") / scale,
                 "setpoint": number(carried["setpoint"], f"setpoint at line {line}"),
                 "input": number(row["input"], f"input at line {line}"),
                 "pwm": number(row["pwm"], f"pwm at line {line}") if row.get("pwm") else None,
@@ -87,10 +95,22 @@ def read_segments(path):
             context = {key: carried[key] for key in ("session_id", "round", "mode")}
             context["setpoint"] = sample["setpoint"]
             context["parameters"] = gains
+            parameters = {}
+            if row.get("parameters"):
+                try:
+                    values = json.loads(row["parameters"], object_pairs_hook=unique)
+                    if not isinstance(values, dict) or not values:
+                        raise ValueError
+                    parameters = {key: json_number(value, key) for key, value in values.items()}
+                except (ValueError, RecursionError) as exc:
+                    raise ValueError(f"Invalid controller parameters at line {line}") from exc
+                context["formula_parameters"] = parameters
             signature = (*[context[key] for key in ("session_id", "round", "mode", "setpoint")],
-                         *gains.values())
+                         *gains.values(), tuple(sorted(parameters.items())))
             reset = bool(segments and sample["time_s"] < segments[-1]["samples"][-1]["time_s"])
             if signature != previous_signature or reset:
+                if max_segments is not None and len(segments) >= max_segments:
+                    raise ValueError("CSV segment limit exceeded")
                 segments.append({"context": context, "start_line": line, "time_reset": reset, "samples": []})
             elif sample["time_s"] == segments[-1]["samples"][-1]["time_s"]:
                 raise ValueError(f"Duplicate timestamp within an experiment at line {line}")

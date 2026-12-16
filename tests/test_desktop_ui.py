@@ -439,3 +439,104 @@ def test_compact_layout_and_controls_are_usable(app, window, language, theme):
         assert widget.isVisible()
         assert window.rect().contains(widget.mapTo(window, widget.rect().center()))
     assert not window.grab().isNull()
+
+
+def test_passive_demo_and_close_while_listening(app, window):
+    from desktop.telemetry import TelemetryDialog
+    from hw.bridge import SerialBridge
+    assert not window.probe_button.isVisible()
+    window.mode.setCurrentIndex(window.mode.findData("hardware"))
+    assert window.probe_button.isVisible()
+    with patch.object(SerialBridge, "send_command") as send, patch("desktop.session.LLMTuner") as tuner:
+        dialog = TelemetryDialog(window, "DEMO", 115200, "generic_serial_csv")
+        dialog.show()
+        wait_for(app, lambda: dialog.close_button.text() == "确定")
+        assert "PID" in dialog.status.text() and "Kp" in dialog.details.text()
+        dialog.close()
+        other = TelemetryDialog(window, "DEMO", 115200, "generic_serial_csv")
+        other.show()
+        other.reject()
+        wait_for(app, lambda: not other.isVisible())
+        assert not other.worker.isRunning()
+        send.assert_not_called()
+        tuner.assert_not_called()
+
+
+def test_final_parameters_are_not_silently_assumed_verified(app, window):
+    window._event({"type": "session_finished", "result": {"final_pid": {"p": 1, "i": 0, "d": 0},
+                                                         "final_pid_verified": False}})
+    assert "未验证" in window.current_pid.text()
+    assert "未验证" in window.statusBar().currentMessage()
+    window._event({"type": "session_finished", "result": {"final_parameters": {"gain": 1},
+                                                         "final_parameters_verified": True}})
+    assert "已采样评估" in window.current_pid.text()
+
+
+def test_comparison_demo_import_two_files_and_recover_from_error(app, window, tmp_path):
+    from desktop.comparison import ComparisonDialog
+    with patch("desktop.session.LLMTuner", side_effect=AssertionError("Unexpected network")):
+        dialog = ComparisonDialog(window)
+        dialog.show()
+        app.processEvents()
+        assert len(dialog.plot.runs) == 2
+        assert "积分" in dialog.note.text()
+        before = window.gains["i"].value()
+        dialog.integral.setValue(0)
+        assert dialog.plot.runs[0].trace == dialog.plot.runs[1].trace
+        dialog.integral.setValue(60)
+        assert dialog.plot.runs[1].metrics["overshoot_percent"] > 1
+        assert "超调" in dialog.note.text() and window.gains["i"].value() == before
+        dialog.choices[1].setCurrentIndex(0)
+        assert "同一段" in dialog.note.text()
+        a = tmp_path / "a.csv"
+        a.write_text("time_s,setpoint,input\n0,1,0\n1,1,1\n")
+        b = tmp_path / "b.csv"
+        b.write_text("timestamp_ms,setpoint,input\n0,2,0\n1000,2,1\n")
+        dialog.load(a)
+        wait_for(app, lambda: dialog.reader is None)
+        assert len(dialog.plot.runs) == 1 and not dialog.integral.isVisible()
+        assert "更换 B" in dialog.note.text()
+        dialog.load(b, only_b=True)
+        wait_for(app, lambda: dialog.reader is None)
+        assert "不同" in dialog.note.text()
+        assert dialog.cells[0][3].text() == "1" and dialog.cells[1][3].text() == "2"
+        with patch("desktop.comparison.QApplication.clipboard") as clipboard:
+            dialog.copy_result()
+            text = clipboard.return_value.setText.call_args[0][0]
+            assert "a.csv" in text and "b.csv" in text and "MAE" in text
+            assert str(tmp_path) not in text
+        b.write_text("time_s,setpoint,input\n0,1,bad\n")
+        previous = list(dialog.plot.runs)
+        dialog.load(b)
+        wait_for(app, lambda: dialog.reader is None)
+        assert dialog.plot.runs == previous and "第 2 行" in dialog.status.text()
+        dialog.close()
+
+
+def test_current_run_comparison_and_mode_switch_preserve_offline_choice(app, window):
+    from desktop.comparison import ComparisonDialog
+    window.resize(1120, 760)
+    window.mode.setCurrentIndex(window.mode.findData("hardware"))
+    app.processEvents()
+    assert not window.probe_button.visibleRegion().isEmpty()
+    window.mode.setCurrentIndex(window.mode.findData("python"))
+    assert window.strategy.currentData() == "offline"
+    window.samples.setValue(50)
+    window.rounds.setValue(2)
+    window.speed.setCurrentIndex(window.speed.findData(50))
+    window.start_button.click()
+    assert not window.compare_button.isEnabled() and not window.probe_button.isEnabled()
+    wait_for(app, lambda: window.session is None)
+    window.preferences.set_language("en")
+    window.preferences.set_theme("dark")
+    dialog = ComparisonDialog(window)
+    dialog.show()
+    wait_for(app, lambda: dialog.reader is None)
+    assert [run.samples for run in dialog.plot.runs] == [50, 50]
+    assert window.compare_button.text() == "Compare runs"
+    assert dialog.grab().width() >= 900
+    assert dialog.plot.runs[0].source == "Current run"
+    dialog.current()
+    dialog.reject()
+    wait_for(app, lambda: not dialog.isVisible())
+    assert window.archive.count == 100 and window.export_button.isEnabled()

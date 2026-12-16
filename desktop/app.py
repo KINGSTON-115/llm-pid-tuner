@@ -215,7 +215,7 @@ class Workbench(QMainWindow):
         logo = label("PID / LAB", "brand")
         layout.addWidget(logo)
         layout.addWidget(label("LLM PID TUNER"))
-        layout.addSpacing(24)
+        layout.addSpacing(10)
         layout.addWidget(self._label("workspace", "navCaption"))
         self.overview = self._button("overview")
         self.overview.setCheckable(True)
@@ -226,7 +226,10 @@ class Workbench(QMainWindow):
         self.history_nav.clicked.connect(lambda: self._navigate(1))
         layout.addWidget(self.overview)
         layout.addWidget(self.history_nav)
-        layout.addSpacing(20)
+        self.compare_button = self._button("compare")
+        self.compare_button.clicked.connect(self.compare_runs)
+        layout.addWidget(self.compare_button)
+        layout.addSpacing(6)
         layout.addWidget(self._label("preferences", "navCaption"))
         self.settings_button = self._button("connections")
         self.settings_button.clicked.connect(self.settings)
@@ -273,18 +276,6 @@ class Workbench(QMainWindow):
         self.mode.addItem("MATLAB / Simulink", "simulink")
         self.mode.currentIndexChanged.connect(self._mode_changed)
         form.addRow(self._label("environment"), self.mode)
-        self.strategy = QComboBox()
-        self._choices(self.strategy, [("offline", "offline"), ("ai", "ai")])
-        self.strategy.currentIndexChanged.connect(self._strategy_changed)
-        form.addRow(self._label("strategy"), self.strategy)
-        self.formula_button = self._button("formula_title")
-        self.formula_button.clicked.connect(self.edit_formula)
-        form.addRow(self.formula_button)
-        from PySide6.QtWidgets import QCheckBox
-        self.local_search = QCheckBox()
-        self.copy.bind(self.local_search.setText, "local_search")
-        self.local_search.setChecked(bool(CONFIG.get("LOCAL_SEARCH_ENABLED", True)))
-        form.addRow(self.local_search)
         self.port = QComboBox()
         self.port.setEditable(True)
         self.copy.bind(self.port.setAccessibleName, "port")
@@ -299,6 +290,22 @@ class Workbench(QMainWindow):
         self.port_caption = self._label("port")
         form.addRow(self.port_caption, self.port_container)
         self._refresh_ports()
+        self.probe_button = self._button("probe")
+        self.probe_button.clicked.connect(self.check_port)
+        form.addRow(self.probe_button)
+        self.strategy = QComboBox()
+        self._choices(self.strategy, [("offline", "offline"), ("ai", "ai")])
+        self._python_strategy = self.strategy.currentIndex()
+        self.strategy.currentIndexChanged.connect(self._strategy_changed)
+        form.addRow(self._label("strategy"), self.strategy)
+        self.formula_button = self._button("formula_title")
+        self.formula_button.clicked.connect(self.edit_formula)
+        form.addRow(self.formula_button)
+        from PySide6.QtWidgets import QCheckBox
+        self.local_search = QCheckBox()
+        self.copy.bind(self.local_search.setText, "local_search")
+        self.local_search.setChecked(bool(CONFIG.get("LOCAL_SEARCH_ENABLED", True)))
+        form.addRow(self.local_search)
         self.setpoint = QDoubleSpinBox()
         self.setpoint.setRange(-1000000, 1000000)
         self.setpoint.setDecimals(2)
@@ -397,6 +404,7 @@ class Workbench(QMainWindow):
         self.target_legend.setText("┄ " + t("target"))
         for button, icon, color in ((self.overview, "response", c.sidebar_text),
                                      (self.history_nav, "history", c.sidebar_text),
+                                     (self.compare_button, "compare", c.sidebar_text),
                                      (self.settings_button, "settings", c.sidebar_text),
                                      (self.start_button, "play", c.accent_text),
                                      (self.stop_button, "stop", c.danger),
@@ -416,6 +424,8 @@ class Workbench(QMainWindow):
             if key == "finished_hint":
                 values = {"reason": token(values["reason"])}
             message = t(key, **values)
+        if key == "finished_hint" and (note := self._verification_note()):
+            message += "  ·  " + note
         self.statusBar().showMessage(message)
 
     def _render_badge(self):
@@ -440,12 +450,25 @@ class Workbench(QMainWindow):
         seconds = self._elapsed_seconds
         self.elapsed.setText(t("elapsed", time=f"{seconds // 60:02d}:{seconds % 60:02d}"))
 
+    def _verification_note(self):
+        result = self.archive.result
+        if result.get("final_parameters") is not None:
+            verified = result.get("final_parameters_verified")
+        elif result.get("final_pid"):
+            verified = result.get("final_pid_verified")
+        else:
+            return ""
+        return t("evaluated" if verified else "unevaluated")
+
     def _render_pid(self):
         formula_parameters = self.archive.result.get("final_parameters")
+        note = self._verification_note()
+        if note:
+            note = "\n" + note
         if formula_parameters is None and self._last_sample:
             formula_parameters = self._last_sample.get("parameters")
         if formula_parameters is not None:
-            self.current_pid.setText(t("formula_parameters", parameters="  ".join(f"{k}={v:.5g}" for k, v in formula_parameters.items())))
+            self.current_pid.setText(t("formula_parameters", parameters="  ".join(f"{k}={v:.5g}" for k, v in formula_parameters.items())) + note)
             return
         final = self.archive.result.get("final_pid")
         pid = final or self._latest_pid
@@ -458,7 +481,7 @@ class Workbench(QMainWindow):
                 text += "\n" + t("controller2") + " · " + "  ".join(f"K{k} {secondary[k]:.4g}" for k in ("p", "i", "d"))
         else:
             text = t("waiting")
-        self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text))
+        self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text) + note)
         if self._last_sample:
             self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
 
@@ -473,7 +496,15 @@ class Workbench(QMainWindow):
         event = self._analysis_event
         kind = event["type"]
         if kind == "empty":
-            message = t("analysis_empty")
+            mode = self.mode.currentData()
+            if mode == "hardware":
+                message = t("analysis_hardware")
+            elif mode == "simulink":
+                message = t("simulink_hint")
+            elif self.strategy.currentData() == "ai":
+                message = t("ai_hint", model=CONFIG.get("LLM_MODEL_NAME", ""))
+            else:
+                message = t("analysis_empty")
         elif kind == "starting":
             message = t("starting_" + event["strategy"])
         elif kind == "decision":
@@ -538,6 +569,8 @@ class Workbench(QMainWindow):
     def _strategy_changed(self):
         if not hasattr(self, "mode_hint"):
             return
+        if self.mode.currentData() == "python":
+            self._python_strategy = self.strategy.currentIndex()
         self._update_mode_hint()
 
     def _update_mode_hint(self):
@@ -549,6 +582,9 @@ class Workbench(QMainWindow):
         else:
             text = t("offline_hint") if self.strategy.currentData() == "offline" else t("ai_hint", model=CONFIG.get("LLM_MODEL_NAME", ""))
         self.mode_hint.setText(text)
+        if self._analysis_event["type"] == "empty":
+            self._show_status({"hardware": "hardware_hint", "simulink": "simulink_hint"}.get(mode, "ready_hint"))
+            self._render_analysis()
         if self._port_error:
             self.port.setToolTip(t("scan_error", error=self._port_error))
 
@@ -558,12 +594,12 @@ class Workbench(QMainWindow):
         mode = self.mode.currentData()
         self.port_caption.setVisible(mode == "hardware")
         self.port_container.setVisible(mode == "hardware")
+        self.probe_button.setVisible(mode == "hardware")
         self.speed.setEnabled(mode == "python")
         self.local_search.setEnabled(mode == "python")
         for widget in self.gains.values():
             widget.setEnabled(mode == "python" and not CONFIG.get("CONTROLLER_SPEC"))
-        if mode != "python":
-            self.strategy.setCurrentIndex(1)
+        self.strategy.setCurrentIndex(self._python_strategy if mode == "python" else 1)
         self.strategy.setEnabled(mode == "python")
         self._update_mode_hint()
 
@@ -571,11 +607,35 @@ class Workbench(QMainWindow):
         self.plot.window_seconds = self.range_select.currentData()
         self.plot.update()
 
+    def compare_runs(self):
+        if self.session is not None:
+            return
+        from desktop.comparison import ComparisonDialog
+        dialog = ComparisonDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def check_port(self):
+        if self.session is not None:
+            return
+        port = self.port.currentText().strip()
+        if not port or port.upper() == "AUTO":
+            warning(self, t("check_run"), t("invalid_port"))
+            return
+        from desktop.telemetry import TelemetryDialog
+        dialog = TelemetryDialog(self, port, int(CONFIG["BAUD_RATE"]), CONFIG["HARDWARE_PROFILE"])
+        dialog.exec()
+        dialog.deleteLater()
+
     def settings(self):
         if self.session and self.session.running:
             return
+        old_port = CONFIG.get("SERIAL_PORT")
         dialog = SettingsDialog(self)
         dialog.exec()
+        if old_port != CONFIG.get("SERIAL_PORT"):
+            self.port.setCurrentText("")
+            self._refresh_ports()
         dialog.deleteLater()
         self._strategy_changed()
 
@@ -629,7 +689,7 @@ class Workbench(QMainWindow):
         session.start()
 
     def _set_active(self, active):
-        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.rounds,
+        for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.compare_button, self.rounds,
                        self.samples, self.speed, self.settings_button, self.formula_button, self.local_search, *self.gains.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)

@@ -50,6 +50,9 @@ def line_icon(kind: str, color: str) -> QIcon:
     elif kind == "export":
         path.moveTo(10, 2); path.lineTo(10, 12); path.moveTo(6, 8); path.lineTo(10, 12); path.lineTo(14, 8)
         path.moveTo(3, 13); path.lineTo(3, 17); path.lineTo(17, 17); path.lineTo(17, 13)
+    elif kind == "compare":
+        path.moveTo(3, 14); path.cubicTo(7, 14, 6, 5, 12, 5); path.lineTo(17, 5)
+        path.moveTo(3, 17); path.cubicTo(10, 17, 9, 10, 14, 10); path.lineTo(17, 10)
     elif kind == "history":
         for y in (5, 10, 15):
             path.moveTo(4, y); path.lineTo(5, y); path.moveTo(9, y); path.lineTo(17, y)

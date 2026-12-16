@@ -1,3 +1,4 @@
+import math
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from core.env import BaseTuningEnvironment, controller_requests_abort
@@ -243,7 +244,10 @@ class HardwareEnv(BaseTuningEnvironment):
     SAMPLE_TIMEOUT_SEC = 20.0
     MIN_SAMPLES_PER_ROUND = 50
 
-    def __init__(self, bridge: Any, initial_pid: Dict[str, float], controller: Any = None):
+    def __init__(self, bridge: Any, initial_pid: Dict[str, float], controller: Any = None,
+                 *, require_pid_readback: bool = False):
+        self.require_pid_readback = require_pid_readback
+        self.pending_readback = False
         self.bridge = bridge
         self.current_pid = dict(initial_pid)
         self.current_secondary_pid: Optional[Dict[str, float]] = None
@@ -255,6 +259,16 @@ class HardwareEnv(BaseTuningEnvironment):
         self.last_apply_issue = ""
         self.last_setpoint_issue = ""
         self.last_setpoint_message = ""
+
+    def _matches_readback(self, data: Dict[str, Any]) -> bool:
+        # Reference firmware prints three fractional digits. A successful write
+        # alone is not evidence: compare only gains explicitly on this frame.
+        expected = dict(self.current_pid)
+        if self.current_secondary_pid is not None:
+            expected.update({key + "2": value for key, value in self.current_secondary_pid.items()})
+        tolerance = 0.00051 if self.pending_readback else 0.0
+        return all(math.isclose(data[key], value, rel_tol=0, abs_tol=tolerance)
+                   for key, value in expected.items())
 
     def collect_samples(self) -> List[Dict[str, float]]:
         samples = []
@@ -269,6 +283,7 @@ class HardwareEnv(BaseTuningEnvironment):
             getattr(self.bridge, "hardware_profile", DEFAULT_HARDWARE_PROFILE)
         )
         expected_formats = get_hardware_sample_format_hint(hardware_profile)
+        check_pid = self.require_pid_readback and hardware_profile == DEFAULT_HARDWARE_PROFILE
 
         while len(samples) < target_size:
             pause_started = time.time()
@@ -292,6 +307,8 @@ class HardwareEnv(BaseTuningEnvironment):
                         f"collected {len(samples)}/{target_size} valid samples, "
                         f"below minimum {self.MIN_SAMPLES_PER_ROUND}."
                     )
+                elif check_pid and self.pending_readback:
+                    self.last_collect_issue = "PID read-back not confirmed. Check firmware SET handling and reported gains."
                 elif invalid_lines > 0:
                     detail = f" Last raw line: '{last_invalid_line[:160]}'." if last_invalid_line else ""
                     self.last_collect_issue = (
@@ -309,6 +326,20 @@ class HardwareEnv(BaseTuningEnvironment):
             if line:
                 data = self.bridge.parse_data(line)
                 if data:
+                    if check_pid:
+                        if not data.get("pid_reported") or (
+                            self.current_secondary_pid is not None and not data.get("secondary_pid_reported")
+                        ):
+                            self.last_collect_issue = "Missing PID read-back. Report p,i,d on every CSV frame (p2,i2,d2 for dual PID)."
+                            return []
+                        if self.pending_readback:
+                            if not self._matches_readback(data):
+                                continue  # Discard buffered frames from before SET until the sampling timeout.
+                            self.pending_readback = False
+                        elif samples and (not self._matches_readback(data) or
+                                          bool(data.get("secondary_pid_reported")) != (self.current_secondary_pid is not None)):
+                            self.last_collect_issue = "Reported PID changed during sampling. Check other writers and firmware."
+                            return []
                     if all(key in data for key in ("p", "i", "d")):
                         self.current_pid = {
                             "p": float(data["p"]),
@@ -335,6 +366,9 @@ class HardwareEnv(BaseTuningEnvironment):
         hardware_profile = normalize_hardware_profile(
             getattr(self.bridge, "hardware_profile", DEFAULT_HARDWARE_PROFILE)
         )
+
+        if self.require_pid_readback and hardware_profile == DEFAULT_HARDWARE_PROFILE:
+            self.pending_readback = True
 
         if hardware_profile == "mspm0_datavision":
             self.last_apply_issue = (

@@ -185,3 +185,20 @@ def test_runtime_auth_failure_state_survives_session_cleanup():
         session.thread.join(3)
     assert not session.running
     assert CONFIG["ORCAROUTER_AUTH_STATE"] == "needs_reauth"
+
+
+def test_missing_gains_stop_before_decision_and_never_export_placeholder_pid():
+    from hw.bridge import SerialBridge
+    session = DesktopSession(RunOptions(mode="hardware", strategy="ai", port="DEMO", samples=50, rounds=2))
+    with patch.object(SerialBridge, "read_line", return_value="100,60,25,30,35"), \
+            patch.object(SerialBridge, "send_profile_command") as send, patch("desktop.session.LLMTuner") as tuner:
+        session.start()
+        session.thread.join(3)
+        assert not session.running
+        send.assert_called_once_with("STATUS")
+        tuner.return_value.analyze.assert_not_called()
+    events = drain_event_queue(session.events)
+    assert any("Missing PID" in event.get("message", "") for event in events)
+    result = events[-1]["result"]
+    assert result["completed_reason"] == "error" and not result["final_pid_verified"]
+    assert result["final_pid"] is None and not result["final_metrics"]
