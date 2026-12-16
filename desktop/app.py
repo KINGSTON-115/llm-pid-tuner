@@ -628,6 +628,8 @@ class Workbench(QMainWindow):
         self.current_pid.setVisible(bool(self._last_sample or note))
         if note:
             note = "\n" + note
+        if self._last_sample:
+            self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
         if formula_parameters is None and self._last_sample:
             formula_parameters = self._last_sample.get("parameters")
         if formula_parameters is not None:
@@ -645,8 +647,6 @@ class Workbench(QMainWindow):
         else:
             text = t("waiting")
         self.current_pid.setText(t("final_pid" if final else "current_pid", pid=text) + note)
-        if self._last_sample:
-            self.metric_cards[0].hint.setText(t("error_hint", sp=self._last_sample["setpoint"], error=self._last_sample["error"]))
 
     def _decision_text(self, event):
         heading = t("decision", round=event["round"], action=token(event.get("action", "")))
@@ -907,7 +907,7 @@ class Workbench(QMainWindow):
             if isinstance(fields, dict):
                 values = [f"{k}={v.get('value', '?')}" + (" (" + t("law_locked") + ")" if v.get("locked") else "")
                           for k, v in fields.items() if isinstance(v, dict)]
-                self.law_hint.setText("   ".join(values) if thermal else t("law_custom") + " · " + ", ".join(fields))
+                self.law_hint.setText(t("law_value") + " · " + "   ".join(values) if thermal else t("law_custom") + " · " + ", ".join(fields))
         self.law.setToolTip(t("about_" + self.law.currentData()))
 
     def _law_changed(self, index):

@@ -4,8 +4,9 @@ from pid_safety import apply_pid_guardrails
 
 
 class MeasuredAdvisor:
-    def __init__(self, tuner):
+    def __init__(self, tuner, formula=None):
         self.tuner = tuner
+        self.formula = formula
         self.misses = 0
         self.suspended = False
 
@@ -23,11 +24,11 @@ class MeasuredAdvisor:
             try:
                 if 'controller_formula' in context:
                     params = result.get('parameters')
-                    specs = context['controller_formula']['parameters']
-                    if action not in ('', 'ADJUST_PARAMETERS') or not isinstance(params, dict) or not params or not params.keys() <= specs.keys():
+                    if action not in ('', 'ADJUST_PARAMETERS') or not self.formula or not params:
                         raise ValueError
-                    values = {k: finite(v) for k, v in params.items()}
-                    if not any(not specs[k].get('locked') and v != context['current_parameters'][k] for k,v in values.items()):
+                    current = context['current_parameters']
+                    candidate, _ = self.formula.project(current, params)
+                    if candidate == current or candidate in context.get('rejected_parameters', []):
                         raise ValueError
                 else:
                     if action not in ('', 'ADJUST_PID'):

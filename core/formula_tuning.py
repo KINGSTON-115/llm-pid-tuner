@@ -170,6 +170,7 @@ def run_formula_tuning(env, tuner, mode, event_sink=None, controller=None,
             context = {key: value for key, value in env.get_prompt_context().items()
                        if key not in {"per_round_guardrail_hint", "discrete_tuning_hint", "pid_limits", "pid_limits_are_runtime_enforced"}}
             context.update(controller_formula=formula.describe(), current_parameters=parameters,
+                           rejected_parameters=[dict(row) for row in sorted(rejected)[:4]],
                            overshoot_limit_percent=rules["overshoot_threshold"],
                            execution_mode=mode, response_state="restarts_from_initial_conditions_each_round" if mode == "simulink" else "continuous_state")
             context["signal_evidence"] = {

@@ -671,6 +671,7 @@ def test_controller_library_parameters_preview_and_comparison(app, window):
     assert not window.edit_parameters.isEnabled() and not window.law.isEnabled()
     wait_for(app, lambda: window.session is None, timeout=10)
     assert window.archive.result['final_parameters']['ratio'] == 4.
+    assert 'Error' in window.metric_cards[0].hint.text() and 'Initial' in window.law_hint.text()
     assert 'Cold replay' in window.analysis.toPlainText() and window.archive.count == 100
     dialog = ComparisonDialog(window)
     dialog.controllers()

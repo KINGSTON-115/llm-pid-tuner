@@ -167,8 +167,11 @@ def test_external_valid_dual_and_named_controller_decisions_stay_distinct():
     assert policy.analyze('x','y',tuning_mode='generic',prompt_context=context) == pair
     client.analyze.return_value = {'parameters': {'wc': .2}}
     f = ControllerFormula(template('ladrc'))
+    policy = MeasuredAdvisor(client, f)
     context = dict(controller_formula=f.describe(), current_parameters=f.initial_parameters)
     assert policy.analyze('x','y',tuning_mode='simulink',prompt_context=context) == client.analyze.return_value
+    context['rejected_parameters'] = [f.project(f.initial_parameters, {'wc':.2})[0]]
+    assert policy.analyze('x','y',tuning_mode='simulink',prompt_context=context)['tuning_action'] == 'OBSERVE'
     client.analyze.return_value = {'parameters': {'b0':.15}}
     assert policy.analyze('x','y',tuning_mode='simulink',prompt_context=context)['tuning_action'] == 'OBSERVE'
 

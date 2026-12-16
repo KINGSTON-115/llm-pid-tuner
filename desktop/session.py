@@ -214,7 +214,7 @@ class DesktopSession:
                 tuner = _LocalizedTuner(tuner)
                 if options.mode != "python":
                     from desktop.measured import MeasuredAdvisor
-                    tuner = MeasuredAdvisor(tuner)
+                    tuner = MeasuredAdvisor(tuner, getattr(env, "controller_formula", None))
                     env.measured_only = True
             result = run_tuning_engine(
                 env, tuner, llm_mode, self.sink, self.controller,
