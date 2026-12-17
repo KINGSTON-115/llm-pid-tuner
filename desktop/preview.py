@@ -4,6 +4,7 @@ from statistics import mean
 from core.buffer import AdvancedDataBuffer
 from core.env import controller_requests_abort
 from desktop.experiments import lab
+from desktop.native_controller import fixed_controller
 from sim.formula_model import FormulaHeatingSimulator
 from sim.model import CONTROL_INTERVAL, HeatingSimulator, INITIAL_TEMP
 
@@ -12,11 +13,13 @@ SEEDS = (11, 29, 47)  # Held out from search and preview.
 
 
 def rollout(target, parameters, formula=None, seed=0, controller=None, *, cooling_step=None):
+    kernel = None
     if formula is None:
         sim = HeatingSimulator(kp=parameters['p'], ki=parameters['i'], kd=parameters['d'], random_seed=seed)
     else:
         sim = FormulaHeatingSimulator(formula, random_seed=seed)
         sim.parameters = dict(parameters)
+        kernel = fixed_controller(formula, sim.parameters)
     sim.set_setpoint(target)
     points = [sim.get_data()]
     for _ in range(round(SECONDS / CONTROL_INTERVAL)):
@@ -24,7 +27,10 @@ def rollout(target, parameters, formula=None, seed=0, controller=None, *, coolin
             raise InterruptedError('Replay cancelled')
         if cooling_step and sim.step_count == round(cooling_step['time_s'] / CONTROL_INTERVAL):
             sim.cooling_coeff *= cooling_step['factor']
-        sim.compute_pid()
+        if kernel is None:
+            sim.compute_pid()
+        else:
+            sim.pwm = kernel.step(sim.setpoint, sim.temp, sim.timestamp / 1000.)
         sim.update()
         points.append(sim.get_data())
     return points
