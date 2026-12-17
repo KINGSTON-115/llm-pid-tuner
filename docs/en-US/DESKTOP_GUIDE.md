@@ -5,14 +5,14 @@ It shares the existing tuning engine, PID guardrails, rollback and convergence c
 
 ## Run
 
-**Windows portable build:** download `llm-pid-tuner-v2.6.0-windows-x64.zip` from the
-[v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0), extract the entire folder,
+**Windows portable build:** download `llm-pid-tuner-v2.7.0-windows-x64.zip` from the
+[v2.7.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0), extract the entire folder,
 and open `llm-pid-tuner-desktop.exe`. Python is not required. Keep `_internal` beside the EXEs.
 The included `llm-pid-tuner.exe` supports terminal commands. Copy your old `config.json` into the new folder
 to retain settings when upgrading; personal config files and credentials are not included in the release.
 
 Use **Python 3.10+**:
-check out the `v2.6.0` tag or a newer `dev` revision; source on `main` can lag behind release tags.
+check out the `v2.7.0` tag or a newer `dev` revision; source on `main` can lag behind release tags.
 
 ```powershell
 python -m pip install -r requirements-desktop.txt
@@ -52,6 +52,18 @@ Set initial PID gains and a setpoint, then select Start. The plots show actual s
 setpoint and control output; hover to inspect values. The analysis panel explains each decision,
 and round history shows errors, overshoot and stability. Advanced settings default to 12 rounds,
 100 samples per round and 10× simulation speed. Speed changes pacing, not the simulation time step.
+
+## Test a change in cooling
+
+Before your first run, drag **Kp, Ki or Kd** in Classic PID to preview the next 60 seconds. You can also enter exact values or select **Reset gains**. A preview never replaces a recorded experiment.
+
+1. In **Thermal simulation**, enable **Advanced options → Screen for cooling changes**. It is off by default and works with offline rules or AI tuning. It requires local screening and takes extra computation.
+2. Select **Start tuning**. The app tries joint parameter changes, then takes smaller steps if too few candidates qualify. Each AI request includes at most three shortlisted options. The model's own proposals go through the same checks.
+3. After a completed run with sampled final gains, open **Analysis**. Each cooling case compares initial and final gains in three 60-second cold starts with different noise seeds. One case keeps cooling unchanged; the other two increase cooling by 30% or decrease it by 20% at 30 seconds.
+
+**2/3 passed** means one case still needs review. Look for the flagged overshoot, settling time or error. Passing all three checks shows an improvement over the initial gains in these simulations, not convergence or hardware safety. This option is unavailable for serial hardware and Simulink.
+
+The Windows ZIP includes Rust acceleration for local previews, screening and replays. It does not affect live sampling or model latency. From source, the [native extension](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/native/README.md) is optional. Missing extensions and unsupported formulas fall back to Python with a smaller search budget, so the selected gains may differ.
 
 ## Try another controller
 

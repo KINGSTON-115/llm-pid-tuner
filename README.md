@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip"><img src="docs/assets/windows.svg" alt="下载 Windows x64 桌面版 v2.6.0（ZIP）" height="38"></a>&nbsp;
+  <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/llm-pid-tuner-v2.7.0-windows-x64.zip"><img src="docs/assets/windows.svg" alt="下载 Windows x64 桌面版 v2.7.0（ZIP）" height="38"></a>&nbsp;
   <a href="https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/skill-pid-tuning-v1.0.0/pid-tuning-skill-v1.0.0.zip"><img src="docs/assets/skill.svg" alt="下载独立 Agent Skill v1.0.0（ZIP）" height="38"></a>
 </p>
 
@@ -27,14 +27,14 @@
 <details>
 <summary>查看两组 PID 参数和原始数据</summary>
 
-用桌面版 v2.6.0 的默认参数跑完 12 轮离线调参，再分别固定两组参数，从 20 °C 重新加热 60 秒。两次仿真的目标都是 200 °C，采样间隔 0.2 秒，噪声种子均为 0。
+用桌面版 v2.7.0 的默认参数跑完 12 轮离线调参，再分别固定两组参数，从 20 °C 重新加热 60 秒。两次仿真的目标都是 200 °C，采样间隔 0.2 秒，噪声种子均为 0。
 
 | 参数组 | Kp | Ki | Kd | 第 60 秒温度 |
 | :--- | ---: | ---: | ---: | ---: |
 | 初始 | 1 | 0.1 | 0.05 | 138.8 °C |
 | 调参后 | 3.8147 | 0.3434 | 0.05 | 199.9 °C |
 
-图中使用未舍入的参数。这是一次仿真示例，不是实机推荐值，也没有调用大模型。[查看 301 个采样点](docs/assets/thermal-step.csv) · [查看仿真模型](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/sim/model.py)
+图中使用未舍入的参数。这是一次仿真示例，不是实机推荐值，也没有调用大模型。[查看 301 个采样点](docs/assets/thermal-step.csv) · [查看仿真模型](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/sim/model.py)
 
 </details>
 
@@ -50,20 +50,20 @@
 
 **无需安装 Python、连接硬件或填写 API Key。**
 
-1. 下载 [Windows x64 版](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip)，**完整解压**到可写目录，保留 `_internal`。
+1. 下载 [Windows x64 版](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/llm-pid-tuner-v2.7.0-windows-x64.zip)，**完整解压**到可写目录，保留 `_internal`。
 2. 双击 `llm-pid-tuner-desktop.exe`，保留默认的「本地热系统仿真」和「离线规则体验」。
-3. 点 **开始调参**，看绿色曲线怎样接近目标虚线。打开 **轮次记录**，比较每轮的误差和超调。
+3. 拖动 **Kp**，看 60 秒预览曲线如何变化。点 **恢复默认值**，再点 **开始调参**，到 **轮次记录** 比较每轮的误差和超调。
 
-[桌面指南](docs/zh-CN/DESKTOP_GUIDE.md) · [v2.6.0 发布说明](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
+[桌面指南](docs/zh-CN/DESKTOP_GUIDE.md) · [v2.7.0 发布说明](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0) · [Star History](https://www.star-history.com/?repos=KINGSTON-115%2Fllm-pid-tuner&type=date&legend=top-left)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-zh-dark.png">
-  <img src="docs/assets/workbench-zh-light.png" alt="桌面版 v2.6.0：左侧查看轮次，中央显示温度和控制输出，右侧开始调参，下方显示回退原因。" width="100%">
+  <img src="docs/assets/workbench-zh-light.png" alt="桌面版 v2.7.0：经典 PID 完成 12 轮调参，正常散热、散热增强和散热减弱三组复验均通过。" width="100%">
 </picture>
 
-**最后一轮不一定最好。** 上图中，第 12 轮的平均误差比第 10 轮大，程序回退到了第 10 轮的参数。回退后还没重新采样，所以界面提示「未验证」。
+**如果风扇突然加速，温度还能稳住吗？** 试试上图的实验：在 **高级参数** 勾选 **抗扰筛选与复验**，重新调参。打开 **调参分析**，分别看正常散热、散热增强 30% 和减弱 20% 的结果。这个选项默认关闭，仅用于本地热仿真。
 
-写实验报告时，记得在下一次运行前点 **导出结果**。用 CSV 画曲线，用 JSON 查看每轮指标和最终参数。
+每次实验后，记得先点 **导出结果** 再开始下一次。用 CSV 画曲线，用 JSON 查看每轮指标和最终参数。
 
 ## 接入大模型
 
@@ -80,7 +80,7 @@
 | 手头有什么 | 怎么开始 |
 | :--- | :--- |
 | 想试其他控制律 | 在本地热仿真里，把「经典 PID」切换成增量式 PID、前馈 + PID 或一阶 LADRC，也可以[导入自己的公式](docs/zh-CN/CONTROLLERS.md)。 |
-| Arduino、ESP32 等控制板 | 先核对[串口数据格式](docs/zh-CN/CONFIGURATION.md#串口硬件)和[示例固件](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/firmware.cpp)，确认固件能上报数据、接收参数，再选「串口硬件」→「只读检测串口」。 |
+| Arduino、ESP32 等控制板 | 先核对[串口数据格式](docs/zh-CN/CONFIGURATION.md#串口硬件)和[示例固件](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/firmware.cpp)，确认固件能上报数据、接收参数，再选「串口硬件」→「只读检测串口」。 |
 | 已有 Simulink 模型 | 按 [MATLAB / Simulink 指南](docs/zh-CN/MATLAB_GUIDE.md)安装匹配的 MATLAB Engine，指定模型、PID 块和输出信号。 |
 | 只有一份实验 CSV | 用「实验对比」离线查看曲线，或交给已有的 AI 助手，用 [Agent Skill](#agent-skill-dlc) 分析。 |
 
@@ -100,7 +100,7 @@
 
 ## 从源码运行
 
-使用 **Python 3.10+**。默认开发分支是 `dev`；复现上面的发布版请将 `dev` 换成 `v2.6.0`。`main` 同步用户文档，代码可能较旧。
+使用 **Python 3.10+**。默认开发分支是 `dev`；复现上面的发布版请将 `dev` 换成 `v2.7.0`。`main` 同步用户文档，代码可能较旧。
 
 ```bash
 git clone -b dev https://github.com/KINGSTON-115/llm-pid-tuner.git
@@ -122,7 +122,7 @@ python doctor.py              # 检查配置和连接
 
 Windows 发布包中，把 `python launcher.py` 换成 `.\llm-pid-tuner.exe`。升级时可将自己的 `config.json` 复制到新目录。
 
-[配置模板](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/config.example.json) · [故障排查](docs/zh-CN/CONFIGURATION.md#常见问题) · [项目原理与串口协议](docs/zh-CN/PROJECT_DOC.md)
+[配置模板](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/config.example.json) · [故障排查](docs/zh-CN/CONFIGURATION.md#常见问题) · [项目原理与串口协议](docs/zh-CN/PROJECT_DOC.md)
 
 </details>
 
