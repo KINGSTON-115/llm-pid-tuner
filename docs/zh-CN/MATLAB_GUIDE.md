@@ -14,7 +14,7 @@
 
 ## 快速开始（Windows 桌面版）
 
-1. 从 [v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0) 下载 Windows x64 ZIP，完整解压并保留 `_internal`。
+1. 从 [v2.7.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0) 下载 Windows x64 ZIP，完整解压并保留 `_internal`。
 2. 备份模型，打开 `llm-pid-tuner-desktop.exe`。在「连接设置」填写模型接口、Simulink 模型路径、PID 模块和输出信号。高级选项见同目录首次启动生成的 `config.json`。
 3. 在「运行环境」选择 **MATLAB / Simulink**，确认设置后开始调参。此模式需要 AI 接口，不使用内置热仿真的预筛选。
 

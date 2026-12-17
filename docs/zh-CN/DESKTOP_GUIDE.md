@@ -5,13 +5,13 @@
 
 ## 启动
 
-**Windows 免安装版**：从 [v2.6.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0)
-下载 `llm-pid-tuner-v2.6.0-windows-x64.zip`，完整解压后双击 `llm-pid-tuner-desktop.exe`。
+**Windows 免安装版**：从 [v2.7.0 Release](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0)
+下载 `llm-pid-tuner-v2.7.0-windows-x64.zip`，完整解压后双击 `llm-pid-tuner-desktop.exe`。
 不需要安装 Python，必须保留同目录的 `_internal`。同包的 `llm-pid-tuner.exe` 提供终端命令。
 升级时将原来的 `config.json` 复制到新目录即可保留配置；发布包不包含个人配置或密钥。
 
 源码方式需要 **Python 3.10 或更新版本**：
-使用 `v2.6.0` 标签或更新的 `dev` 分支；`main` 的源码更新可能晚于发布标签。
+使用 `v2.7.0` 标签或更新的 `dev` 分支；`main` 的源码更新可能晚于发布标签。
 
 ```powershell
 python -m pip install -r requirements-desktop.txt
@@ -54,6 +54,18 @@ Windows 上可以用安装过依赖的 Python 打开 `desktop_main.pyw`，不显
 离线模式使用项目内置的保守规则，**不会调用 AI**。这是真实热系统模型的仿真结果，
 不是预制曲线。目标值默认保持不变，也可在运行时输入新值并点击“应用运行时目标值”。
 仿真速度改变等待时间，不改变模型的采样步长。
+
+## 试试散热变化
+
+第一次运行前，拖动经典 PID 的 **Kp、Ki、Kd**，看 60 秒预览曲线如何变化。也可以直接输入数值。点 **恢复默认值** 可还原初值。预览不会覆盖已有实验记录。
+
+1. 选择 **本地热系统仿真 → 高级参数 → 抗扰筛选与复验**。默认关闭，离线和 AI 模式均可用。开启后自动启用本地筛选，计算时间会增加。
+2. 点 **开始调参**。程序会一起尝试多项参数，合适的组合太少时再缩小步长。AI 模式下每次最多给模型 3 组候选，模型自己提出的参数也要通过筛选。
+3. 运行结束且最终参数已经过采样验证时，在 **调参分析** 查看三组独立复验。每组从冷启动开始，使用 3 个不同的噪声种子，各跑 60 秒。正常组保持不变，另外两组在第 30 秒把散热系数分别调高 30% 和调低 20%。
+
+**2/3 组通过** 表示仍有一组需要复核。查看对应行的超调、调节时间或误差提示。即使三组都通过，也只说明相对初值在这些仿真下有所改善，不代表已收敛或能安全用于实机。串口和 Simulink 不启用此功能。
+
+Windows 包已内置 Rust 加速，无需安装 Rust。加速范围是本地预览、候选筛选和复验，不会改变实际采样周期或模型请求速度。源码运行可选装[原生扩展](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/native/README.md)。没有扩展或公式不受支持时会自动使用 Python，抗扰筛选尝试的组合较少，结果可能不同。
 
 ## 换一种控制器
 
