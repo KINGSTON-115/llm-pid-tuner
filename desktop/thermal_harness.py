@@ -4,15 +4,51 @@ Nothing here is used to predict external equipment. The live tuning engines reta
 ownership of measurement, rollback, stopping, and writes.
 """
 import json
+import random
 from math import isfinite
 
 from core.config import CONFIG
 from core.controller_formula import finite
 from core.env import controller_requests_abort
 from core.local_search import candidate_grid, parameter_signature
-from desktop.preview import screen_candidates
+from desktop.preview import can_batch, screen_candidates
 from pid_safety import apply_pid_guardrails, get_pid_limits
 from sim.model import CONTROL_INTERVAL, INITIAL_TEMP
+
+
+# Search scenarios never use the independent verification seeds or step time.
+CHALLENGES = ((71, 36., .8), (83, 27., 1.3))
+BROAD_SEARCH = 240
+REFINE_SEARCH = 96
+SHORTLIST = 23
+
+
+def _joint_patches(current, grid, index, count, *, center=None, radius=1., seed_offset=0):
+    """Stratify each unlocked parameter across its feasible local interval.
+
+    Different permutations try joint moves, unlike independent coordinate steps.
+    Rotate groups of four on larger custom graphs and never mutate the plant RNG.
+    """
+    keys = [k for k in current if not grid[k].get('locked')]
+    if not keys or count <= 0:
+        return []
+    offset = (index - 1) * 4 % len(keys)
+    rng = random.Random(index + seed_offset)
+    patches = [{} for _ in range(count)]
+    for key in (keys[offset:] + keys[:offset])[:4]:
+        bound = grid[key]
+        low = max(bound['min'], current[key] - bound['max_step'])
+        high = min(bound['max'], current[key] + bound['max_step'])
+        if not isfinite(high - low) or high <= low:
+            continue
+        if center is not None:
+            span = (high - low) * radius
+            low, high = max(low, center[key] - span), min(high, center[key] + span)
+        strata = list(range(count))
+        rng.shuffle(strata)
+        for patch, i in zip(patches, strata):
+            patch[key] = low + (high - low) * ((i + .5) / count)
+    return patches
 
 
 def _compact(item):
@@ -59,10 +95,11 @@ def _proposals(reply, choices, current):
 
 
 class ThermalHarness:
-    def __init__(self, formula, controller, *, offline=False, prescreen=True):
+    def __init__(self, formula, controller, *, offline=False, prescreen=True, robust=False):
         self.formula, self.controller = formula, controller
-        self.offline, self.prescreen = offline, prescreen
+        self.offline, self.prescreen, self.robust = offline, prescreen or robust, robust
         self.history, self.cache, self.tried = [], {}, set()
+        self.fast = robust and can_batch(formula, controller)
         self.target_start = self.target_calls = self.holds = 0
         self.stop_reason = None
         self.target = None
@@ -71,17 +108,58 @@ class ThermalHarness:
         self.limit = CONFIG['GOOD_ENOUGH_OVERSHOOT']
         self.pid_limits = get_pid_limits('python_sim')
 
-    def _forecasts(self, candidates):
+    def _forecasts(self, candidates, challenge=None):
         # Filter duplicates and cache hits before running the native batch. Keep
         # projection order for score ties, regardless of worker completion order.
-        keys = [parameter_signature(p) for p in candidates]
+        keys = [(challenge, parameter_signature(p)) for p in candidates]
         missing = {k: p for k, p in zip(keys, candidates) if k not in self.cache}
         if missing:
-            scores = screen_candidates(self.target, list(missing.values()), self.formula, self.controller)
+            scenario = {}
+            if challenge:
+                seed, at, factor = challenge
+                scenario = dict(seed=seed, cooling_step=dict(time_s=at, factor=factor))
+            scores = screen_candidates(self.target, list(missing.values()), self.formula, self.controller, **scenario)
             self.rollouts += len(missing)
             for key, score in zip(missing, scores):
                 self.cache[key] = score if score and isfinite(_score(score)) else None
         return [self.cache[k] for k in keys]
+
+    def _stress_test(self, current, rows):
+        # Compare the short list to the same baseline under the same disturbances.
+        # Both model proposals and locally generated ones must pass these checks.
+        limit = SHORTLIST if self.fast else 4
+        order = sorted(rows, key=lambda key: rows[key]['rank'])[:limit]
+        if not order:
+            return {}
+        cases = [self._forecasts([current, *map(dict, order)], challenge) for challenge in CHALLENGES]
+        if any(case[0] is None for case in cases):
+            return {}
+        # If the initial response already violates the peak limit, first bring
+        # every peak inside it. Allow a slower tail only within the settling
+        # band, and never increase the worst-case score in this recovery mode.
+        recovery = any(case[0]['overshoot'] is not None and case[0]['overshoot'] > self.limit for case in cases)
+        band = .02 * abs(self.target - INITIAL_TEMP)
+        worst = max(_score(case[0]) for case in cases)
+        passed = {}
+        for i, key in enumerate(order, 1):
+            row = rows[key]
+            for case in cases:
+                base, score = case[0], case[i]
+                if score is None or score['overshoot'] is None or score['overshoot'] > self.limit:
+                    break
+                tail_limit = base['tail'] * 1.1 + .2
+                if (score['tail'] > (max(band, tail_limit) if recovery else tail_limit)
+                        or _score(score) > (worst if recovery else _score(base) * 1.02 + .02)):
+                    break
+                row['rank'] = max(row['rank'], _score(score))
+                row['worst_peak'] = max(row['worst_peak'], score['overshoot'])
+            else:
+                # A single fast rise should not outweigh a persistent error on
+                # a different plant. Count the worst tail separately from MAE.
+                worst_tail = max(row['forecast']['tail'], *(case[i]['tail'] for case in cases))
+                row['rank'] += row['worst_peak'] + 2 * worst_tail
+                passed[key] = row
+        return passed
 
     def _project(self, current, patch):
         if self.formula:
@@ -135,6 +213,9 @@ class ThermalHarness:
                 self.blocked = False
         if any(p['setpoint'] != target for p in samples):
             return dict(tuning_action='OBSERVE', source='hold', analysis_summary='Target changed; collect a full window.')
+        if self.robust:
+            # Up to 500 rounds: keep only this round's search and challenge cache.
+            self.cache.clear()
         self.tried.add(parameter_signature(current))
         bounds = self._bounds(current)
         base, = self._forecasts([current])
@@ -142,8 +223,9 @@ class ThermalHarness:
 
         def consider(patches, source):
             if base is None:
-                return
+                return []
             pending = []
+            rows = {}
             for patch in patches:
                 params, notes = self._project(current, patch)
                 key = parameter_signature(params)
@@ -151,12 +233,18 @@ class ThermalHarness:
                     pending.append((key, params, notes))
             scores = self._forecasts([params for _, params, _ in pending])
             for (key, params, notes), m in zip(pending, scores):
-                if not m or m['overshoot'] is None or m['overshoot'] > .8 * self.limit:
+                if not m or m['overshoot'] is None or m['overshoot'] > (.65 if self.robust else .8) * self.limit:
                     continue
                 if m['tail'] > base['tail'] * 1.1 + .2 or _score(m) >= _score(base) - max(.02, .005 * _score(base)):
                     continue
                 changes = {k: v for k, v in params.items() if v != current[k]}
-                eligible[key] = dict(changes=changes, forecast=m, source=source, notes=notes)
+                rows[key] = dict(changes=changes, forecast=m, source=source, notes=notes,
+                                 rank=_score(m), worst_peak=m['overshoot'])
+            if not self.robust:
+                eligible.update(rows)
+                return []
+            eligible.update(self._stress_test(current, rows))
+            return sorted(rows, key=lambda key: _score(rows[key]['forecast']))[:3]
 
         def local():
             # Avoid a large configured PID range making the first search jump to the ceiling.
@@ -168,10 +256,23 @@ class ThermalHarness:
             if p in current and i in current and not bounds[p].get('locked') and not bounds[i].get('locked'):
                 for dp, di in ((.5, .5), (.5, .8), (.2, .3), (.1, .15), (0., .05), (-.2, -.2)):
                     patches.append({p: current[p] * (1+dp), i: current[i] * (1+di)})
-            consider(patches, 'local')
+            if self.robust:
+                size = BROAD_SEARCH if self.fast else 24
+                patches.extend(_joint_patches(current, grid, index, size - len(patches)))
+            anchors = consider(patches, 'local')
+            if self.robust and len(eligible) < 3 and base is not None:
+                # Explore a smaller neighbourhood of promising nominal responses.
+                # If not even one qualifies, shrink around the current point.
+                centers = list(map(dict, anchors)) or [current]
+                count = (REFINE_SEARCH if self.fast else 6) // len(centers)
+                fine = []
+                for i, center in enumerate(centers, 1):
+                    fine.extend(_joint_patches(current, grid, index, count, center=center,
+                                               radius=.12, seed_offset=1000 * i))
+                consider(fine, 'local')
 
         def ranked():
-            return sorted(eligible.values(), key=lambda row: _score(row['forecast']))
+            return sorted(eligible.values(), key=lambda row: row['rank'])
 
         ask = not self.offline and not self.blocked and index >= self.next_call
         if self.stop_reason == 'observe':
@@ -180,8 +281,12 @@ class ThermalHarness:
             local()
         reply, hold, model_valid = None, False, False
         if ask and not controller_requests_abort(self.controller):
-            choices = [dict(pick=i, changes=row['changes'], forecast=row['forecast'])
-                       for i, row in enumerate(ranked()[:3], 1)]
+            choices = []
+            for i, row in enumerate(ranked()[:3], 1):
+                choice = dict(pick=i, changes=row['changes'], forecast=row['forecast'])
+                if self.robust:
+                    choice['worst_overshoot_percent'] = row['worst_peak']
+                choices.append(choice)
             on_request()
             reply = self._ask(tuner, current, bounds, samples, metrics, base, choices, rejected)
             if controller_requests_abort(self.controller):
@@ -205,6 +310,8 @@ class ThermalHarness:
             self.next_call = index + (2 if model_valid else 3)
             if not hold and not self.prescreen and not eligible:
                 local()
+        if controller_requests_abort(self.controller):
+            raise InterruptedError
         chosen = ranked()[0] if eligible and not hold else None
         source = chosen['source'] if chosen else ('model' if hold else 'hold')
         params = {**current, **chosen['changes']} if chosen else current

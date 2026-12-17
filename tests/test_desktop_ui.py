@@ -542,6 +542,49 @@ def test_current_run_comparison_and_mode_switch_preserve_offline_choice(app, win
     assert window.archive.count == 100 and window.export_button.isEnabled()
 
 
+def test_gain_sliders_sync_preview_reset_and_lock_during_a_run(window):
+    initial = window.plot.preview
+    slider, spin = window.gain_sliders["p"], window.gains["p"]
+    slider.setValue(400)
+    assert spin.value() == 2. and window.plot.preview != initial
+    spin.setValue(82.5)
+    assert slider.value() == slider.maximum() and spin.value() == 82.5
+    slider.setValue(500)
+    assert spin.value() == 41.25
+    window.reset_gains.click()
+    assert window.plot.preview == initial and slider.value() == 200
+    assert not window.archive.count and not window.export_button.isEnabled()
+    window._set_active(True)
+    assert not slider.isEnabled() and not window.robust_search.isEnabled()
+    window._set_active(False)
+    assert slider.isEnabled() and window.robust_search.isEnabled()
+
+
+def test_robust_switch_is_local_and_reports_each_group_in_both_languages(window, app):
+    window.advanced_button.setChecked(True)
+    if window.local_search.isChecked():
+        window.local_search.click()
+    assert not window.robust_search.isChecked()
+    window.robust_search.click()
+    assert window.local_search.isChecked() and not window.local_search.isEnabled()
+    window.mode.setCurrentIndex(window.mode.findData("hardware"))
+    assert not window.robust_search.isVisible()
+    window.mode.setCurrentIndex(window.mode.findData("python"))
+    assert window.robust_search.isVisible() and window.robust_search.isChecked()
+    window.robust_search.click()
+    assert window.local_search.isEnabled() and not window.local_search.isChecked()
+    cases = {k: dict(recommended=k != 'weaker', issues=['tail'] if k == 'weaker' else [])
+             for k in ('normal', 'stronger', 'weaker')}
+    window.archive.result.update(final_pid=dict(p=1., i=.1, d=.05), replay=dict(scenarios=cases, recommended=False))
+    window._analysis_event = dict(type="replay")
+    window._render_analysis()
+    assert "2/3" in window._verification_note() and "不建议" in window._verification_note()
+    assert "散热减弱 20%    需复核：末段 MAE" in window.analysis.toPlainText()
+    window.preferences.set_language("en")
+    assert "Cooling −20%    Review: Tail MAE" in window.analysis.toPlainText()
+    assert "cooling" in window.robust_search.text() and "Kp" in window.gain_sliders['p'].accessibleName()
+
+
 def test_preview_is_live_local_and_never_exported(window, app):
     from sim.model import HeatingSimulator
     samples = window.plot.preview

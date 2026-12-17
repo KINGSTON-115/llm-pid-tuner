@@ -25,7 +25,7 @@ from desktop.widgets import MetricCard, ResponsePlot, card, label, line_icon
 from desktop.i18n import Bindings, t, token, runtime
 from desktop.preferences import Preferences
 from desktop.theme import PALETTES
-from desktop.controls import QComboBox, QDoubleSpinBox, QSpinBox
+from desktop.controls import GainSlider, QComboBox, QDoubleSpinBox, QSpinBox
 
 
 def app_icon() -> QIcon:
@@ -387,7 +387,7 @@ class Workbench(QMainWindow):
         self.reset_gains.clicked.connect(self._reset_gains)
         gain_heading.addWidget(self.reset_gains)
         gain_layout.addLayout(gain_heading)
-        self.gains = {}
+        self.gains, self.gain_sliders = {}, {}
         gains_row = QHBoxLayout()
         gains_row.setSpacing(8)
         for gain, value in (("p", 1.), ("i", .1), ("d", .05)):
@@ -404,6 +404,9 @@ class Workbench(QMainWindow):
             self.copy.bind(widget.setAccessibleName, "gain_accessible", gain=gain)
             self.gains[gain] = widget
             col.addWidget(widget)
+            slider = self.gain_sliders[gain] = GainSlider(widget)
+            self.copy.bind(slider.setAccessibleName, "gain_slider", gain=gain)
+            col.addWidget(slider)
             gains_row.addLayout(col)
         gain_layout.addLayout(gains_row)
         form.addRow(self.gain_group)
@@ -444,11 +447,17 @@ class Workbench(QMainWindow):
         self.local_search.setChecked(self._screening["offline"])
         self.local_search.clicked.connect(self._remember_screening)
         advanced_form.addRow(self.local_search)
+        self.robust_search = QCheckBox()
+        self.copy.bind(self.robust_search.setText, "robust_search")
+        self.copy.bind(self.robust_search.setToolTip, "robust_tip")
+        self.robust_search.toggled.connect(self._update_screening)
+        advanced_form.addRow(self.robust_search)
         self.run_summary = label("", "muted", True)
         form.addRow(self.run_summary)
         self.rounds.valueChanged.connect(self._summarize_options)
         self.samples.valueChanged.connect(self._summarize_options)
         self.speed.currentIndexChanged.connect(self._summarize_options)
+        self.robust_search.toggled.connect(self._summarize_options)
         self.start_button = self._button("start")
         self.start_button.setObjectName("primary")
         self.start_button.setMinimumHeight(40)
@@ -479,6 +488,8 @@ class Workbench(QMainWindow):
         text = t("run_summary", rounds=self.rounds.value(), count=self.samples.value())
         if self.mode.currentData() == "python":
             text += "   ·   " + self.speed.currentText()
+            if self.robust_search.isChecked():
+                text += "\n" + t("robust_search")
         self.run_summary.setText(text)
 
     def _toggle_advanced(self, expanded):
@@ -502,6 +513,7 @@ class Workbench(QMainWindow):
         for key, value in (("p", 1.), ("i", .1), ("d", .05)):
             with QSignalBlocker(self.gains[key]):
                 self.gains[key].setValue(value)
+            self.gain_sliders[key].sync(value, reset=True)
         self._update_preview()
 
     def _focus_chart(self, enabled):
@@ -623,6 +635,10 @@ class Workbench(QMainWindow):
         else:
             return ""
         if result.get("replay"):
+            cases = result["replay"].get("scenarios")
+            if cases:
+                summary = t("robust_summary", passed=sum(c["recommended"] for c in cases.values()))
+                return summary if result["replay"]["recommended"] else summary + " · " + t("law_fail")
             verdict = t("law_pass" if result["replay"]["recommended"] else "law_fail")
             return t("law_verdict", status=verdict)
         return t("evaluated" if verified else "unevaluated")
@@ -764,9 +780,12 @@ class Workbench(QMainWindow):
 
     def _update_screening(self):
         strategy = self.strategy.currentData()
-        required = strategy == "offline" and bool(self._spec())
+        thermal = self.mode.currentData() == "python"
+        self.robust_search.setVisible(thermal)
+        self.robust_search.setEnabled(thermal and not self.session)
+        required = thermal and (self.robust_search.isChecked() or (strategy == "offline" and bool(self._spec())))
         self.local_search.setChecked(required or self._screening[strategy])
-        self.local_search.setEnabled(not required and self.mode.currentData() == "python" and not self.session)
+        self.local_search.setEnabled(not required and thermal and not self.session)
 
     def _update_mode_hint(self):
         mode = self.mode.currentData()
@@ -985,7 +1004,8 @@ class Workbench(QMainWindow):
                              rounds=self.rounds.value(), samples=self.samples.value(),
                              speed=self.speed.currentData(), port=self.port.currentText().strip(),
                              controller_spec=self._spec(),
-                             local_search=self.local_search.isChecked())
+                             local_search=self.local_search.isChecked(),
+                             robust_search=self.mode.currentData() == "python" and self.robust_search.isChecked())
         try:
             session = DesktopSession(options)
         except ValueError as exc:
@@ -1022,7 +1042,8 @@ class Workbench(QMainWindow):
     def _set_active(self, active):
         for widget in (self.mode, self.strategy, self.port, self.refresh_ports, self.probe_button, self.compare_button,
                        self.benchmark_button, self.rounds,
-                       self.samples, self.speed, self.settings_button, self.law, self.edit_parameters, self.formula_button, self.local_search, *self.gains.values()):
+                       self.samples, self.speed, self.settings_button, self.law, self.edit_parameters, self.formula_button,
+                       self.local_search, self.robust_search, *self.gains.values(), *self.gain_sliders.values()):
             widget.setEnabled(not active)
         self.start_button.setEnabled(not active)
         self.start_button.setVisible(not active)

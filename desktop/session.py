@@ -46,6 +46,7 @@ class RunOptions:
     port: str = "DEMO"
     controller_spec: dict | None = None
     local_search: bool = False
+    robust_search: bool = False
 
     @property
     def pid(self) -> dict[str, float]:
@@ -54,6 +55,8 @@ class RunOptions:
     def validate(self) -> None:
         if self.mode not in {"python", "hardware", "simulink"}:
             raise ValueError(t("invalid_mode"))
+        if self.robust_search and self.mode != "python":
+            raise ValueError(t("robust_local_only"))
         if self.strategy not in {"offline", "ai"}:
             raise ValueError(t("invalid_strategy"))
         if self.controller_spec:
@@ -183,12 +186,13 @@ class DesktopSession:
                     from core.formula_environment import BoundFormulaEnvironment
                     env = BoundFormulaEnvironment(env, ControllerFormula(self.controller_spec))
                 env.formula_offline = options.strategy == "offline"
-            env.local_search_enabled = options.mode == "python" and (options.local_search or bool(self.controller_spec) and options.strategy == "offline")
+            env.local_search_enabled = options.mode == "python" and (
+                options.local_search or options.robust_search or (bool(self.controller_spec) and options.strategy == "offline"))
 
-            if options.mode == "python" and (self.controller_spec or options.strategy == "ai"):
+            if options.mode == "python" and (self.controller_spec or options.strategy == "ai" or options.robust_search):
                 from desktop.thermal_harness import ThermalHarness
                 env.thermal_harness = ThermalHarness(getattr(sim, "controller_formula", None), self.controller,
-                    offline=options.strategy == "offline", prescreen=options.local_search)
+                    offline=options.strategy == "offline", prescreen=options.local_search, robust=options.robust_search)
             buffer = AdvancedDataBuffer(options.samples)
 
             def on_sample(sample):
@@ -258,7 +262,7 @@ class DesktopSession:
             self.sink.publish("session_finished", result=result or {})
 
     def _verify_thermal(self, env, result):
-        from desktop.preview import verify_result
+        from desktop.preview import verify_result, verify_robust
         if hasattr(env, "thermal_harness"):
             result["harness"] = env.thermal_harness.report()
         if result.get("completed_reason") not in ("max_rounds_reached", "stable_rounds_reached"):
@@ -268,8 +272,10 @@ class DesktopSession:
         if not result.get(field + "_verified"):
             return
         try:
-            result["replay"] = verify_result(env.get_setpoint(), formula.initial_parameters if formula else self.options.pid,
-                                             result[field], formula, CONFIG["GOOD_ENOUGH_OVERSHOOT"], self.controller)
+            verify = verify_robust if self.options.robust_search else verify_result
+            initial = formula.initial_parameters if formula else self.options.pid
+            result["replay"] = verify(env.get_setpoint(), initial, result[field], formula,
+                                      CONFIG["GOOD_ENOUGH_OVERSHOOT"], self.controller)
         except InterruptedError:
             result.update(completed_reason="stopped_by_user", stopped=True, converged=False)
         except (ArithmeticError, ValueError):

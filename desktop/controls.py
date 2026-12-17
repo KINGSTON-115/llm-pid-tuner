@@ -1,9 +1,9 @@
 """Paint clear control affordances with the active Qt palette."""
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QSignalBlocker, Qt
 from PySide6.QtGui import QPainter, QPen, QPalette
 from PySide6.QtWidgets import (
     QComboBox as QtComboBox, QDoubleSpinBox as QtDoubleSpinBox,
-    QSpinBox as QtSpinBox, QStyle, QStyleOptionSpinBox, QStyledItemDelegate,
+    QSlider, QSpinBox as QtSpinBox, QStyle, QStyleOptionSpinBox, QStyledItemDelegate,
 )
 
 
@@ -54,3 +54,29 @@ class QSpinBox(_SpinArrows, QtSpinBox):
 
 class QDoubleSpinBox(_SpinArrows, QtDoubleSpinBox):
     pass
+
+
+class GainSlider(QSlider):
+    """Keep fine numeric input authoritative; dragging changes only the spin box."""
+    def __init__(self, spin):
+        super().__init__(Qt.Horizontal)
+        self.setObjectName('gainSlider')
+        self.setFixedHeight(16)
+        self.setRange(0, 1000)
+        self._initial_range = max(spin.value() * 5, spin.singleStep())
+        self._upper = self._initial_range
+        self.sync(spin.value())
+        spin.valueChanged.connect(self.sync)
+        self.valueChanged.connect(lambda value: spin.setValue(value * self._upper / self.maximum()))
+
+    def sync(self, value, *, reset=False):
+        # Manual entry may exceed the initial sliding range. Never clip it, or
+        # resize a range under the pointer as it moves back towards zero.
+        if reset:
+            self._upper = self._initial_range
+        self._upper = max(self._upper, value)
+        with QSignalBlocker(self):
+            self.setValue(round(value * self.maximum() / self._upper))
+
+    def wheelEvent(self, event):
+        event.ignore()  # Scrolling the settings panel must not retune a gain.

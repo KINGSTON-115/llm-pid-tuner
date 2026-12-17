@@ -99,23 +99,29 @@ def replay_metrics(target, parameters, formula=None, seed=0, controller=None, *,
                 settle=m['settling_time_s'], variation=sum(abs(b['pwm']-a['pwm']) for a, b in zip(points[1:], points[2:])))
 
 
-def screen_candidates(target, candidates, formula, controller):
-    """Forecast projected patches in order, rejecting only the failed candidates."""
+def can_batch(formula, controller):
+    """Only use a large search budget if this formula has a complete native path."""
+    params = formula.initial_parameters if formula else dict(p=1., i=.1, d=.05)
+    return _Replay(INITIAL_TEMP, params, formula, 0, controller, None).native is not None
+
+
+def screen_candidates(target, candidates, formula, controller, *, seed=0, cooling_step=None):
+    """Keep one program/noise stream per scenario, with cancellation between batches."""
     if not candidates:
         return []
-    # Candidate generation is bounded to 16 coordinates + 6 paired P/I changes.
-    if len(candidates) <= 24:
-        try:
-            replay = _Replay(target, candidates[0], formula, 0, controller, None)
-            if replay.native is not None:
-                return replay.scores(candidates, screen=True)
-        except (ValueError, ArithmeticError):
-            # A bad first parameter set must not prevent preparing the others.
-            pass
+    try:
+        replay = _Replay(target, candidates[0], formula, seed, controller, cooling_step)
+    except (ValueError, ArithmeticError):
+        # A bad first parameter set must not prevent preparing the others.
+        replay = None
     scores = []
+    if replay is not None and replay.native is not None:
+        for start in range(0, len(candidates), 24):
+            scores.extend(replay.scores(candidates[start:start+24], screen=True))
+        return scores
     for params in candidates:
         try:
-            scores.append(replay_metrics(target, params, formula, controller=controller))
+            scores.append(replay_metrics(target, params, formula, seed, controller, cooling_step=cooling_step))
         except (ValueError, ArithmeticError):
             scores.append(None)
     return scores
@@ -155,3 +161,19 @@ def verify_result(target, initial, final, formula, limit, controller=None, *, co
     return dict(target=target, start=INITIAL_TEMP, duration_s=SECONDS, dt=CONTROL_INTERVAL,
                 initial=initial, final=final, overshoot_limit=limit, before=before, after=after,
                 trials=trials, issues=issues, recommended=not issues and initial != final and improved)
+
+
+def verify_robust(target, initial, final, formula, limit, controller=None):
+    """Keep nominal curves for Compare, but never recommend a failed scenario."""
+    scenarios = {}
+    for name, factor in (('normal', None), ('stronger', 1.3), ('weaker', .8)):
+        step = None if factor is None else dict(time_s=30., factor=factor)
+        try:
+            result = verify_result(target, initial, final, formula, limit, controller, cooling_step=step)
+        except (ArithmeticError, ValueError):
+            result = dict(recommended=False, issues=['invalid'])
+        scenarios[name] = dict(result, cooling_step=step)
+    _check(controller)
+    return dict(scenarios['normal'], scenarios=scenarios,
+                recommended=all(case['recommended'] for case in scenarios.values()),
+                issues=sorted({issue for case in scenarios.values() for issue in case['issues']}))
