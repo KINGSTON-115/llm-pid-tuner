@@ -1,13 +1,17 @@
 """Optional acceleration for fixed-parameter, disposable thermal rollouts.
 
 The existing ControllerFormula is the only parser and validator. Lower its
-reachable assignments to scalar registers once per rollout, never on live I/O.
+reachable assignments to scalar registers once per candidate batch, never on live I/O.
 """
 import ast
 import os
+import random
+import sys
+from functools import lru_cache
 
 from core.controller_formula import ControllerFormula, finite
 from sim.model import CONTROL_INTERVAL
+from sim.runtime import SimulationController
 
 
 def _load_kernel():
@@ -17,8 +21,9 @@ def _load_kernel():
         import _llm_pid_kernel as kernel
     except (ImportError, OSError):
         return None
-    if getattr(kernel, 'API_VERSION', None) == 1:
-        return getattr(kernel, 'FixedController', None)
+    if (getattr(kernel, 'API_VERSION', None) == 2 and hasattr(kernel, 'FixedController')
+            and hasattr(kernel, 'ThermalReplay')):
+        return kernel
     return None
 
 
@@ -78,7 +83,8 @@ def fixed_controller(formula: ControllerFormula, parameters: dict):
             return result
         return emit(op, *args)
 
-    symbols.update((name, slot(value)) for name, value in parameters.items())
+    # The native batch layout is independent of the order of keys in a proposed patch.
+    symbols.update((name, slot(parameters[name])) for name in formula.parameters)
     try:
         for name in formula.order:
             value = lower(formula.expressions[name])
@@ -93,4 +99,32 @@ def fixed_controller(formula: ControllerFormula, parameters: dict):
             code[index] = (op, dest, lower(expression), initial, 0)
     except _Unsupported:
         return None
-    return _KERNEL(slots, code, symbols[formula.output])
+    return _KERNEL.FixedController(slots, code, symbols[formula.output], len(parameters))
+
+
+@lru_cache(maxsize=16)
+def _seeded_noise(seed, level, steps):
+    # Keep CPython's exact Random.gauss stream, including its cached second draw.
+    rng = random.Random(seed)
+    return tuple(rng.gauss(0., level) for _ in range(steps))
+
+
+def thermal_replay(sim, kernel, seed, steps, controller, cooling_step):
+    if _KERNEL is None or (hasattr(sim, 'controller_formula') and kernel is None):
+        return None
+    # A custom controller may intentionally count or interrupt individual samples.
+    # Retain the original step loop for it and for non-standard replay horizons.
+    if controller is not None and type(controller) is not SimulationController:
+        return None
+    if not 1 <= steps <= 300:
+        return None
+    disturbance = None
+    if cooling_step:
+        at = round(cooling_step['time_s'] / CONTROL_INTERVAL)
+        if 0 <= at < steps:
+            disturbance = (at, cooling_step['factor'])
+    noise = (_seeded_noise(seed, sim.noise_level, steps) if type(seed) is int else
+             tuple(sim.rng.gauss(0., sim.noise_level) for _ in range(steps)))
+    plant = (sim.temp, sim.ambient_temp, sim.heater_coeff, sim.heat_transfer, sim.cooling_coeff)
+    return _KERNEL.ThermalReplay(sim.setpoint, CONTROL_INTERVAL, plant, noise, disturbance, kernel,
+                                 sys.version_info >= (3, 12))

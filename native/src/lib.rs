@@ -2,6 +2,9 @@
 //! The Python side validates the formula and supplies register indices, never source code.
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::sync::Arc;
+
+mod thermal;
 
 #[derive(Clone, Copy)]
 enum Op {
@@ -32,8 +35,10 @@ struct Instruction {
 // Register 0..=4: error, setpoint, input, time, dt. Constants and parameters
 // occupy identical slots in both banks. Only a successful step commits state.
 #[pyclass(module = "_llm_pid_kernel")]
+#[derive(Clone)]
 struct FixedController {
-    program: Vec<Instruction>,
+    parameters: usize,
+    program: Arc<[Instruction]>,
     previous: Vec<f64>,
     current: Vec<f64>,
     output: usize,
@@ -45,14 +50,24 @@ type Encoded = (String, usize, usize, usize, usize);
 #[pymethods]
 impl FixedController {
     #[new]
-    fn new(slots: Vec<f64>, code: Vec<Encoded>, output: usize) -> PyResult<Self> {
+    fn new(
+        slots: Vec<f64>,
+        code: Vec<Encoded>,
+        output: usize,
+        parameters: usize,
+    ) -> PyResult<Self> {
         let n = slots.len();
-        if n < 5 || output >= n || slots[4] <= 0. || !slots.iter().all(|v| v.is_finite()) {
+        if n < 5
+            || parameters > n - 5
+            || output >= n
+            || slots[4] <= 0.
+            || !slots.iter().all(|v| v.is_finite())
+        {
             return Err(PyValueError::new_err("Invalid controller registers"));
         }
         let mut program = Vec::with_capacity(code.len());
         for (name, dst, a, b, c) in code {
-            if dst < 5 || dst >= n || a >= n || b >= n || c >= n {
+            if dst < 5 + parameters || dst >= n || a >= n || b >= n || c >= n {
                 return Err(PyValueError::new_err("Invalid controller register index"));
             }
             let op = match name.as_str() {
@@ -75,7 +90,8 @@ impl FixedController {
             program.push(Instruction { op, dst, a, b, c });
         }
         Ok(Self {
-            program,
+            parameters,
+            program: program.into(),
             previous: slots.clone(),
             current: slots,
             output,
@@ -84,15 +100,22 @@ impl FixedController {
     }
 
     fn step(&mut self, setpoint: f64, input: f64, time: f64) -> PyResult<f64> {
+        self.evaluate(setpoint, input, time)
+            .map_err(PyValueError::new_err)
+    }
+}
+
+impl FixedController {
+    fn evaluate(&mut self, setpoint: f64, input: f64, time: f64) -> Result<f64, &'static str> {
         let signals = [setpoint - input, setpoint, input, time];
         if !signals.iter().all(|x| x.is_finite()) {
-            return Err(PyValueError::new_err("Expected finite thermal signals"));
+            return Err("Expected finite thermal signals");
         }
         let r = &mut self.current;
         let prev = &self.previous;
         r[..4].copy_from_slice(&signals);
         let dt = r[4];
-        for &Instruction { op, dst, a, b, c } in &self.program {
+        for &Instruction { op, dst, a, b, c } in self.program.iter() {
             let x = r[a];
             let value = match op {
                 Op::Neg => -x,
@@ -102,7 +125,7 @@ impl FixedController {
                 Op::Div => x / r[b],
                 Op::Pow => {
                     if r[b].abs() > 16. {
-                        return Err(PyValueError::new_err("Exponent exceeds runtime limit 16"));
+                        return Err("Exponent exceeds runtime limit 16");
                     }
                     x.powf(r[b])
                 }
@@ -123,7 +146,7 @@ impl FixedController {
                 }
                 Op::Clip => {
                     if r[b] > r[c] {
-                        return Err(PyValueError::new_err("clip bounds reversed"));
+                        return Err("clip bounds reversed");
                     }
                     x.clamp(r[b], r[c])
                 }
@@ -137,9 +160,7 @@ impl FixedController {
                 }
                 Op::Lowpass => {
                     if r[b] <= 0. {
-                        return Err(PyValueError::new_err(
-                            "lowpass time constant must be positive",
-                        ));
+                        return Err("lowpass time constant must be positive");
                     }
                     let last = if self.first { x } else { prev[dst] };
                     last + dt / (r[b] + dt) * (x - last)
@@ -153,7 +174,7 @@ impl FixedController {
                 }
             };
             if !value.is_finite() {
-                return Err(PyValueError::new_err("Non-finite controller result"));
+                return Err("Non-finite controller result");
             }
             r[dst] = value;
         }
@@ -165,6 +186,7 @@ impl FixedController {
 
 #[pymodule]
 fn _llm_pid_kernel(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 1)?;
+    m.add("API_VERSION", 2)?;
+    m.add_class::<thermal::ThermalReplay>()?;
     m.add_class::<FixedController>()
 }
