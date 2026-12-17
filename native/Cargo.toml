@@ -1,0 +1,13 @@
+[package]
+name = "llm-pid-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "_llm_pid_kernel"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
