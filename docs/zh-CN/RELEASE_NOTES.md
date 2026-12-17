@@ -1,3 +1,15 @@
+# v2.7.0 — 拖动预览与抗扰调参
+
+[下载 Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/llm-pid-tuner-v2.7.0-windows-x64.zip) · [桌面指南](DESKTOP_GUIDE.md#试试散热变化) · [校验值](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/SHA256SUMS.txt)
+
+完整解压到新目录，保留 `_internal`，双击 `llm-pid-tuner-desktop.exe`。升级时备份旧目录，再复制自己的 `config.json`。离线体验不需要安装 Python、Rust 或配置 API Key。
+
+- **拖动预览**：在首次运行前，拖动经典 PID 的 Kp、Ki、Kd 即可看到 60 秒响应，支持精确输入和一键重置。
+- **抗扰筛选与复验**：在本地热仿真的「高级参数」手动开启。离线和 AI 模式都可联动调整参数。正常、散热增强 30% 和减弱 20% 分组报告，任一组不通过都不建议直接采用。
+- **Rust 加速**：Windows 包已内置，适用于本地预览、批量筛选和独立复验。扩展不可用或公式不支持时自动回退 Python。串口和 Simulink 仍使用各自的测量数据，仿真结果不能替代实机验证。
+
+---
+
 # v2.6.0 — 多控制律调参与实验对比
 
 [下载 Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip) · [桌面指南](DESKTOP_GUIDE.md) · [控制器与公式](CONTROLLERS.md)

@@ -1,3 +1,15 @@
+# v2.7.0 — Interactive gain previews and cooling checks
+
+[Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/llm-pid-tuner-v2.7.0-windows-x64.zip) · [Desktop guide](DESKTOP_GUIDE.md#test-a-change-in-cooling) · [Checksums](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.7.0/SHA256SUMS.txt)
+
+Extract everything into a new folder, keep `_internal` and open `llm-pid-tuner-desktop.exe`. To upgrade, back up your old folder and copy your own `config.json`. Offline use needs no Python, Rust or API key.
+
+- **Interactive preview:** drag Kp, Ki or Kd before your first Classic PID run. Preview a 60-second response, enter precise values or reset the gains.
+- **Cooling checks:** opt in under Advanced options in thermal simulation. Offline and AI tuning screen joint changes and report normal, 30% stronger and 20% weaker cooling separately. Any failed check prevents a recommendation.
+- **Rust acceleration:** the Windows ZIP accelerates local previews, batch screening and replays. Missing extensions and unsupported formulas fall back to Python. Serial and Simulink still use their own measurements. Simulation is not hardware validation.
+
+---
+
 # v2.6.0 — Controller templates and experiment comparison
 
 [Windows x64 ZIP](https://github.com/KINGSTON-115/llm-pid-tuner/releases/download/v2.6.0/llm-pid-tuner-v2.6.0-windows-x64.zip) · [Desktop guide](DESKTOP_GUIDE.md)

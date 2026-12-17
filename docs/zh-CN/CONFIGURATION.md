@@ -2,13 +2,13 @@
 
 [返回首页](../../README.md) · [English](../en-US/CONFIGURATION.md)
 
-本页适用于桌面版 v2.6.0 和后续 `dev` 版本。源码请使用发布标签或 `dev`，
+本页适用于桌面版 v2.7.0 和后续 `dev` 版本。源码请使用发布标签或 `dev`，
 不要假设 `main` 的旧代码具备所有已发布功能。Agent Skill 的安装与数据协议见 [DLC 指南](SKILL_DLC.md)。
 
 ## 配置位置与优先级
 
 桌面 EXE 使用所在目录的 `config.json`；源码使用当前工作目录，首次运行会生成默认配置。
-桌面“连接设置”可编辑常用字段；高级字段参考 [v2.6.0 配置模板](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/config.example.json)。
+桌面“连接设置”可编辑常用字段；高级字段参考 [v2.7.0 配置模板](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/config.example.json)。
 同名环境变量优先于文件配置，修改后重新启动。配置文件保存 API 凭据，分享日志或配置时请移除密钥。
 
 桌面“离线规则体验”不需要模型服务；以下接口字段用于 **AI 调参**。
@@ -82,7 +82,7 @@ Windows 发布包运行：
 }
 ```
 
-默认协议参考 [`firmware.cpp`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/firmware.cpp)，遥测字段为：
+默认协议参考 [`firmware.cpp`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/firmware.cpp)，遥测字段为：
 
 ```text
 timestamp_ms,setpoint,input,pwm,error,p,i,d
@@ -101,7 +101,7 @@ TUI 按 `t` 可修改运行时目标值；默认固件路径发送 `SETPOINT:<va
 
 支持预调参对话的交互入口可接收“超调不超过 5%”“优先稳定”等自然语言偏好。
 这些内容用于指导模型建议；实际验收阈值、参数边界仍应按对象设置。
-源码提示词位于 [`llm/prompts.py`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/llm/prompts.py)，
+源码提示词位于 [`llm/prompts.py`](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/llm/prompts.py)，
 其中 `_BASE_SYSTEM_PROMPT` 定义通用策略，`_MODE_NOTES` 定义各模式说明。
 
 | 字段 | 用途 |
