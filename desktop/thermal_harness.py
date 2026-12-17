@@ -10,7 +10,7 @@ from core.config import CONFIG
 from core.controller_formula import finite
 from core.env import controller_requests_abort
 from core.local_search import candidate_grid, parameter_signature
-from desktop.preview import replay_metrics
+from desktop.preview import screen_candidates
 from pid_safety import apply_pid_guardrails, get_pid_limits
 from sim.model import CONTROL_INTERVAL, INITIAL_TEMP
 
@@ -71,16 +71,17 @@ class ThermalHarness:
         self.limit = CONFIG['GOOD_ENOUGH_OVERSHOOT']
         self.pid_limits = get_pid_limits('python_sim')
 
-    def _forecast(self, params):
-        key = parameter_signature(params)
-        if key not in self.cache:
-            self.rollouts += 1
-            try:
-                m = replay_metrics(self.target, params, self.formula, controller=self.controller)
-                self.cache[key] = m if isfinite(_score(m)) else None
-            except (ValueError, ArithmeticError):
-                self.cache[key] = None
-        return self.cache[key]
+    def _forecasts(self, candidates):
+        # Filter duplicates and cache hits before running the native batch. Keep
+        # projection order for score ties, regardless of worker completion order.
+        keys = [parameter_signature(p) for p in candidates]
+        missing = {k: p for k, p in zip(keys, candidates) if k not in self.cache}
+        if missing:
+            scores = screen_candidates(self.target, list(missing.values()), self.formula, self.controller)
+            self.rollouts += len(missing)
+            for key, score in zip(missing, scores):
+                self.cache[key] = score if score and isfinite(_score(score)) else None
+        return [self.cache[k] for k in keys]
 
     def _project(self, current, patch):
         if self.formula:
@@ -136,33 +137,38 @@ class ThermalHarness:
             return dict(tuning_action='OBSERVE', source='hold', analysis_summary='Target changed; collect a full window.')
         self.tried.add(parameter_signature(current))
         bounds = self._bounds(current)
-        base = self._forecast(current)
+        base, = self._forecasts([current])
         eligible = {}
 
-        def consider(patch, source):
-            params, notes = self._project(current, patch)
-            key = parameter_signature(params)
-            if key in self.tried or key in rejected or base is None:
+        def consider(patches, source):
+            if base is None:
                 return
-            m = self._forecast(params)
-            if not m or m['overshoot'] is None or m['overshoot'] > .8 * self.limit:
-                return
-            if m['tail'] > base['tail'] * 1.1 + .2 or _score(m) >= _score(base) - max(.02, .005 * _score(base)):
-                return
-            changes = {k: v for k, v in params.items() if v != current[k]}
-            eligible[key] = dict(changes=changes, forecast=m, source=source, notes=notes)
+            pending = []
+            for patch in patches:
+                params, notes = self._project(current, patch)
+                key = parameter_signature(params)
+                if key not in self.tried and key not in rejected:
+                    pending.append((key, params, notes))
+            scores = self._forecasts([params for _, params, _ in pending])
+            for (key, params, notes), m in zip(pending, scores):
+                if not m or m['overshoot'] is None or m['overshoot'] > .8 * self.limit:
+                    continue
+                if m['tail'] > base['tail'] * 1.1 + .2 or _score(m) >= _score(base) - max(.02, .005 * _score(base)):
+                    continue
+                changes = {k: v for k, v in params.items() if v != current[k]}
+                eligible[key] = dict(changes=changes, forecast=m, source=source, notes=notes)
 
         def local():
             # Avoid a large configured PID range making the first search jump to the ceiling.
             grid = bounds if self.formula else {
                 k: {**p, 'max_step': max(abs(current[k]) * .75, .01)} for k, p in bounds.items()}
-            for patch in candidate_grid(current, grid, max_candidates=17, coordinate_offset=(index-1)*4)[1:]:
-                consider(patch, 'local')
+            patches = candidate_grid(current, grid, max_candidates=17, coordinate_offset=(index-1)*4)[1:]
             # P and I often need to move together; independent steps can both regress.
             p, i = ('Kp', 'Ki') if self.formula else ('p', 'i')
             if p in current and i in current and not bounds[p].get('locked') and not bounds[i].get('locked'):
                 for dp, di in ((.5, .5), (.5, .8), (.2, .3), (.1, .15), (0., .05), (-.2, -.2)):
-                    consider({p: current[p] * (1+dp), i: current[i] * (1+di)}, 'local')
+                    patches.append({p: current[p] * (1+dp), i: current[i] * (1+di)})
+            consider(patches, 'local')
 
         def ranked():
             return sorted(eligible.values(), key=lambda row: _score(row['forecast']))
@@ -182,8 +188,7 @@ class ThermalHarness:
                 raise InterruptedError
             hold = isinstance(reply, dict) and str(reply.get('tuning_action')).upper() == 'OBSERVE'
             proposals = _proposals(reply, choices, current)
-            for patch in proposals:
-                consider(patch, 'model')
+            consider(proposals, 'model')
             model_valid = hold or any(row['source'] == 'model' for row in eligible.values())
             self.misses = 0 if model_valid else self.misses + 1
             # Don't repeatedly pay for invalid JSON, no-ops or rejected reversals.

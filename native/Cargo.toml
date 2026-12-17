@@ -1,6 +1,6 @@
 [package]
 name = "llm-pid-kernel"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -11,3 +11,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
+rayon = "1.12"
