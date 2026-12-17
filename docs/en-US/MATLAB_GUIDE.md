@@ -14,7 +14,7 @@ If you only want to get your first run working, start with the standard single-c
 
 ## Quick start (Windows desktop)
 
-1. Download the Windows x64 ZIP from [v2.6.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0). Extract everything, including `_internal`.
+1. Download the Windows x64 ZIP from [v2.7.0](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0). Extract everything, including `_internal`.
 2. Back up your model. Open `llm-pid-tuner-desktop.exe` and enter the AI endpoint, Simulink model path, PID block and output signal under **Connections**. Advanced settings are in `config.json`, created on first launch.
 3. Select **MATLAB / Simulink** under **Environment**. Check the settings before starting. This mode requires an AI endpoint and does not use the built-in thermal model to screen proposals.
 

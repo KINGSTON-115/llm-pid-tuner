@@ -1,6 +1,6 @@
 # 桌面控制器库、模型调参与独立复验
 
-适用于 [v2.6.0 桌面版](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.6.0)。[返回桌面指南](DESKTOP_GUIDE.md) · [项目首页](../../README.md)
+适用于 [v2.7.0 桌面版](https://github.com/KINGSTON-115/llm-pid-tuner/releases/tag/v2.7.0)。[返回桌面指南](DESKTOP_GUIDE.md) · [项目首页](../../README.md)
 
 ## 从模板开始
 
@@ -31,6 +31,7 @@
 ```
 
 - 开启“先在本地仿真筛选参数”时，先试单参数和 P/I 联动，再给模型至多 3 个预测有改善的候选。关闭时不发预选列表，仍复演模型提案，必要时本地兜底。模型提议最多 3 组绝对值；锁定、边界及步长约束先于仿真。排序兼顾全程与末段误差、超调、调节时间和输出总变化，预留超调裕度。只应用通过筛选的较优结果；下一轮仍要采样。模型选项不保证一定采用，`DONE` 不算验收。
+- 勾选「抗扰筛选与复验」会自动开启本地筛选，联动调整多个参数，候选不足时缩小范围再试。模型收到的候选带有最坏超调 `worst_overshoot_percent`。模型另提的参数也要在散热变化下接受筛选。
 - 同一连续目标阶段最多 6 次模型决策请求，正常建议后至少间隔一轮，无效建议后至少间隔两轮；两次连续无效或确定性接口错误会暂停调用并转本地筛选。连续两次要求观察则保持参数。目标变化会清除过时的候选、缓存和比较依据。已明确拒绝的可选接口字段会被单独去掉，暂时性传输错误限次重试。逻辑请求不等于实际 HTTP 尝试，详细统计以 `llm_usage` 为准。
 - 串口和 Simulink 仅使用自身实测与回读：不使用热模型候选、不使用 `pick` 或批量提案。无效回复保持参数，不推测增益写回。硬件已有控制器与显式绑定的要求不变。
 
@@ -40,6 +41,8 @@
 
 `replay.recommended` 仅表示相对初值改善，不等于收敛，更不意味着实机可用。任一组超调超限、未进入 ±2% 调节带、调节时间增加超过 10% 加一个采样周期、全程或末段 MAE 增加超过 5% 加 0.1，都不推荐。初终值相同或没有有效均值改善也不推荐。三组明细在 `replay.trials`，不混入实时采样、最佳记录或 CSV。`harness` 记录请求次数、本地试跑次数、暂停原因及各次采用值。
 
+开启[抗扰筛选与复验](DESKTOP_GUIDE.md#试试散热变化)时，正常散热、增强 30%、减弱 20% 各执行上述三对试验。两种扰动都在第 30 秒施加，筛选和复验使用不同的扰动时间与噪声种子。`replay.trials` 仍是正常组，三种工况的完整结果见 `replay.scenarios` 下的 `normal`、`stronger`、`weaker`。只有三组都通过，`replay.recommended` 才为真。
+
 ## 自定义公式
 
 桌面工作台的“JSON”按钮可以导入 JSON、填入示例、识别参数依赖、输入信号、状态算子嵌套深度和计算层级。清空后保存会恢复标准 PID。
@@ -47,7 +50,7 @@
 
 ## 输入格式
 
-完整示例见 [cascaded_thermal.json](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/examples/controllers/cascaded_thermal.json)。
+完整示例见 [cascaded_thermal.json](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/examples/controllers/cascaded_thermal.json)。
 
 ```json
 {
@@ -104,7 +107,7 @@ Simulink 支持将任意命名系数绑定到现有块的可读写标量数字�
 "signal_bindings": {"velocity": "velocity_out"}
 ```
 
-见 [simulink_coefficients.json](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.6.0/examples/controllers/simulink_coefficients.json)。信号需由模型记录在 SimulationOutput 或工作区；附加信号与主输出时间轴必须对齐，否则停止并报告缺失证据。系数为工作区表达式、矩阵或传递函数数组时，先在模型中暴露一个标量系数块。一次会话使用增益绑定或块字段绑定，不能混合。块写入会读回核对，写入失败会尝试恢复本次写入的字段并停止。
+见 [simulink_coefficients.json](https://github.com/KINGSTON-115/llm-pid-tuner/blob/v2.7.0/examples/controllers/simulink_coefficients.json)。信号需由模型记录在 SimulationOutput 或工作区；附加信号与主输出时间轴必须对齐，否则停止并报告缺失证据。系数为工作区表达式、矩阵或传递函数数组时，先在模型中暴露一个标量系数块。一次会话使用增益绑定或块字段绑定，不能混合。块写入会读回核对，写入失败会尝试恢复本次写入的字段并停止。
 
 当前验收指标针对一条主要输出；多层公式中的其他信号作为调参证据，不代表已具备多输出联合验收。Simulink 运行与保存沿用现有桥接器的模型保存语义。
 
@@ -140,7 +143,7 @@ CSV 一行一个工况，`strategy=baseline` 的模型名留空。JSON 另含模
 
 ## 从源码运行公式示例
 
-Windows 包可直接导入 `examples/controllers/` 里的 JSON。下面的命令需要另行检出 `v2.6.0` 源码、安装 Python 3.10+ 和项目依赖，在仓库根目录执行：
+Windows 包可直接导入 `examples/controllers/` 里的 JSON。下面的命令需要另行检出 `v2.7.0` 源码、安装 Python 3.10+ 和项目依赖，在仓库根目录执行：
 
 ```powershell
 python formula_tuner.py examples/controllers/cascaded_thermal.json --inspect
