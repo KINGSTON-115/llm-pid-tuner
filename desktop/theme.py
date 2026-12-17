@@ -84,6 +84,10 @@ QFrame#sidebar QLabel#brandDetail {{ font-size: 9px; letter-spacing: 1px; color:
 QLabel#metricHint {{ font-size: 11px; color: {c.muted}; }}
 QLabel#subheading {{ font-weight: 600; }}
 QFrame#card QLabel#hintBox {{ background: {c.raised}; border-radius: 7px; color: {c.muted}; padding: 8px; }}
+QSlider#gainSlider::groove:horizontal {{ background: {c.border}; height: 4px; border-radius: 2px; }}
+QSlider#gainSlider::sub-page:horizontal {{ background: {c.accent}; border-radius: 2px; }}
+QSlider#gainSlider::handle:horizontal {{ background: {c.accent}; width: 12px; margin: -4px 0; border-radius: 6px; }}
+QSlider#gainSlider::handle:horizontal:focus {{ border: 2px solid {c.text}; }}
 QPushButton#link {{ border: none; background: transparent; color: {c.accent}; padding: 2px; }}
 QPushButton#link:disabled {{ color: {c.disabled}; }}
 QPushButton#link:hover, QPushButton#link:focus {{ text-decoration: underline; }}

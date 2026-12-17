@@ -169,20 +169,30 @@ def test_cache_only_screens_new_unique_projected_parameters():
         assert screen.call_count == 1 and harness.rollouts == 2
 
 
-def test_stop_during_batch_discards_results_before_cache_or_decision(monkeypatch):
+@pytest.mark.parametrize('stop', [False, True])
+def test_large_search_batches_preserve_order_or_discard_all_on_stop(monkeypatch, stop):
     ctl = SimulationController()
     harness = ThermalHarness(None, ctl)
     harness.target = 200.
 
+    sizes = []
+
     def interrupt(rows, screen):
-        ctl.stop()
-        return [(1., 2., 3., 4., 5.)] * len(rows)
+        sizes.append(len(rows))
+        if stop and len(sizes) == 2:
+            ctl.stop()
+        return [(row[0], 2., 3., 4., 5.) for row in rows]
 
     replay = SimpleNamespace(metrics=interrupt)
     monkeypatch.setattr(native, '_KERNEL', SimpleNamespace(ThermalReplay=lambda *_: replay))
-    with pytest.raises(InterruptedError):
-        harness._forecasts([dict(p=1., i=.1, d=.05)])
-    assert not harness.cache and not harness.history and not harness.rollouts
+    candidates = [dict(p=float(i), i=.1, d=.05) for i in range(50)]
+    if stop:
+        with pytest.raises(InterruptedError):
+            harness._forecasts(candidates)
+        assert sizes == [24, 24] and not harness.cache and not harness.history and not harness.rollouts
+    else:
+        assert [m['mae'] for m in harness._forecasts(candidates)] == list(range(50))
+        assert sizes == [24, 24, 2]
 
 
 @requires_native

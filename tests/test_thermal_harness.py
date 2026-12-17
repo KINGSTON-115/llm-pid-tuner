@@ -8,9 +8,9 @@ from core.config import CONFIG, DEFAULT_CONFIG
 from core.controller_catalog import template, TEMPLATE_IDS
 from core.controller_formula import ControllerFormula
 from desktop.measured import MeasuredAdvisor
-from desktop.preview import preview_response, replay_metrics, verify_result
+from desktop.preview import SEEDS, preview_response, replay_metrics, verify_result, verify_robust
 from desktop.session import DesktopSession, RunOptions
-from desktop.thermal_harness import ThermalHarness, _proposals
+from desktop.thermal_harness import CHALLENGES, ThermalHarness, _joint_patches, _proposals
 from llm.client import LLMTuner
 from llm.providers import BaseLLMProvider
 from pid_safety import get_pid_limits
@@ -37,9 +37,9 @@ class ScriptedProvider(BaseLLMProvider):
         kwargs['on_chunk'](self.answer)
 
 
-def simulate(spec, answer, rounds=8, prescreen=True):
+def simulate(spec, answer, rounds=8, prescreen=True, robust=False):
     provider = ScriptedProvider(answer)
-    session = DesktopSession(RunOptions(strategy='ai', controller_spec=spec, local_search=prescreen,
+    session = DesktopSession(RunOptions(strategy='ai', controller_spec=spec, local_search=prescreen, robust_search=robust,
                                         rounds=rounds, samples=100, speed=50))
     with patch.object(LLMTuner, '_initialize_provider', return_value=provider), patch.object(session.controller.stop_event, 'wait'):
         session._run()
@@ -195,3 +195,114 @@ def test_all_holdout_trials_must_pass():
     with patch('desktop.preview.replay_metrics', side_effect=[base,improved,base,improved,base,dict(improved,overshoot=1.2)]):
         report = verify_result(200., f.initial_parameters, dict(f.initial_parameters,wc=.17), f, 1.)
     assert report['after']['overshoot'] < 1 and not report['recommended']
+
+
+def test_joint_search_rotates_unlocked_axes_and_refines_inside_original_step():
+    current = dict.fromkeys('abcdefg', .9)
+    grid = {k: dict(min=0., max=1., max_step=.2, locked=k == 'b') for k in current}
+    rows = _joint_patches(current, grid, 1, 20)
+    assert rows == _joint_patches(current, grid, 1, 20)
+    assert set(rows[0]) == set('acde') and set(_joint_patches(current, grid, 2, 20)[0]) == set('fgac')
+    for k in rows[0]:
+        assert len({row[k] for row in rows}) == 20
+        assert all(.7 <= row[k] <= 1. for row in rows)
+    center = {**current, **rows[0]}
+    fine = _joint_patches(current, grid, 1, 10, center=center, radius=.12, seed_offset=1000)
+    assert all(row.keys() == rows[0].keys() for row in fine)
+    assert all(.7 <= v <= 1. and abs(v - center[k]) <= .036 for row in fine for k, v in row.items())
+
+
+def test_challenge_cache_is_isolated_and_stress_ranking_rejects_a_single_bad_peak():
+    harness = ThermalHarness(None, SimulationController(), robust=True)
+    harness.target = 200.
+    baseline = dict(mae=12., tail=.3, overshoot=.1, settle=30., variation=20.)
+    good = dict(baseline, mae=8.)
+    current = {'p': 1.}
+    keys = [(('p', p),) for p in (2., 3., 4.)]
+    rows = {k: dict(forecast=good, worst_peak=.1, rank=i) for i, k in enumerate(keys)}
+    weak = [baseline, good, dict(good, mae=11.), good]
+    strong = [baseline, dict(good, overshoot=harness.limit + .01), good, good]
+    with patch('desktop.thermal_harness.screen_candidates', side_effect=[[baseline], weak, strong]) as screen:
+        harness._forecasts([current])
+        accepted = harness._stress_test(current, rows)
+        assert harness._forecasts([current], CHALLENGES[0]) == [baseline]
+        assert screen.call_count == 3
+        for call, (seed, time_s, factor) in zip(screen.call_args_list[1:], CHALLENGES):
+            assert call.args[1] == [current, *map(dict, keys)]
+            assert call.kwargs == dict(seed=seed, cooling_step=dict(time_s=time_s, factor=factor))
+    assert keys[0] not in accepted and accepted[keys[2]]['rank'] < accepted[keys[1]]['rank']
+
+
+def test_robust_holdouts_are_independent_and_never_hide_a_failed_case():
+    before = dict(mae=12., tail=.3, overshoot=.1, settle=30., variation=20.)
+    after = dict(before, mae=8.)
+    results = [before, after] * 3 + [ValueError('bad formula')] + [before, after] * 2 + [before, dict(after, tail=1.)]
+    with patch('desktop.preview.replay_metrics', side_effect=results):
+        replay = verify_robust(200., {'p': 1.}, {'p': 2.}, None, 1.)
+    cases = replay['scenarios']
+    assert cases['normal']['recommended'] and replay['after'] == cases['normal']['after']
+    assert not replay['recommended'] and replay['issues'] == ['invalid', 'tail']
+    assert cases['stronger']['issues'] == ['invalid'] and cases['weaker']['issues'] == ['tail']
+    assert not set(SEEDS).intersection(seed for seed, _, _ in CHALLENGES)
+    assert all(at != 30 for _, at, _ in CHALLENGES)
+    with patch('desktop.preview.verify_result', side_effect=InterruptedError), pytest.raises(InterruptedError):
+        verify_robust(200., {}, {}, None, 1.)
+
+
+def test_robust_offline_classic_uses_no_model_and_checks_three_scenarios():
+    session = DesktopSession(RunOptions(robust_search=True, rounds=2))
+    with patch.object(session.controller.stop_event, 'wait'), patch('desktop.session.LLMTuner') as model:
+        session._run()
+    model.assert_not_called()
+    result = drain_event_queue(session.events)[-1]['result']
+    assert result['final_pid_verified'] and result['harness']['model_calls'] == 0
+    cases = result['replay']['scenarios']
+    assert [c['cooling_step'] for c in cases.values()] == [None, dict(time_s=30., factor=1.3), dict(time_s=30., factor=.8)]
+    assert all(tuple(t['seed'] for t in c['trials']) == SEEDS for c in cases.values())
+    assert result['replay']['recommended'] == all(c['recommended'] for c in cases.values())
+
+
+def test_robust_model_gets_only_shortlist_and_observe_still_wins():
+    result, calls = simulate(template('ladrc'), '{"tuning_action":"OBSERVE"}', rounds=2, prescreen=False, robust=True)
+    assert len(calls) == 1
+    packet = json.loads(calls[0][1]['content'])
+    assert 1 <= len(packet['choices']) <= 3 and 'b0' in packet['locked']
+    for choice in packet['choices']:
+        assert 'b0' not in choice['changes']
+        assert choice['forecast']['overshoot'] <= choice['worst_overshoot_percent'] <= packet['overshoot_limit']
+    assert result['final_parameters'] == packet['current'] and not result['replay']['recommended']
+
+
+@pytest.mark.parametrize('mode', ['hardware', 'simulink'])
+def test_robust_cannot_run_on_external_equipment(mode):
+    RunOptions(mode=mode, strategy='ai').validate()
+    with pytest.raises(ValueError):
+        RunOptions(mode=mode, strategy='ai', robust_search=True).validate()
+
+
+def test_robust_refines_once_and_rechecks_model_changes_before_accepting():
+    harness = ThermalHarness(None, SimulationController(), robust=True)
+    harness.fast = False
+    pid = RunOptions().pid
+    points, metrics = preview_response(200., pid['p'], pid['i'], pid['d'])
+    tuner = Mock(permanent_failure=False, budget_exhausted=False)
+    tuner.analyze.return_value = {'p': 1.1234567}
+    base = dict(mae=12., tail=.3, overshoot=.1, settle=30., variation=20.)
+
+    challenged = []
+
+    def screen(target, candidates, formula, controller, **scenario):
+        if scenario:
+            challenged.append(candidates)
+        # Only the model patch improves the normal response; it overshoots when disturbed.
+        return [dict(base, mae=8., overshoot=2. if scenario else .1) if p['p'] == 1.1234567 else base
+                for p in candidates]
+
+    with patch('desktop.thermal_harness.screen_candidates', side_effect=screen), \
+            patch('desktop.thermal_harness._joint_patches', wraps=_joint_patches) as search:
+        decision = harness.decide(pid, points, metrics, 1, tuner, lambda: None, set())
+    assert challenged == [[pid, dict(pid, p=1.1234567)]] * 2
+    assert search.call_count == 2 and search.call_args.kwargs['center'] == pid
+    assert search.call_args.kwargs['radius'] < 1.
+    assert decision['tuning_action'] == 'OBSERVE' and decision['parameters'] == pid
+    assert harness.calls == 1 and harness.misses == 1

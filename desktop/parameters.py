@@ -115,12 +115,19 @@ def replay_summary(result):
     keys = dict(mae='lab_mae', tail='lab_tail', overshoot='lab_peak', settle='lab_settling', invalid='law_invalid_replay')
     verdict = t('law_pass' if replay['recommended'] else 'law_fail')
     lines = [t('law_verdict', status=verdict)]
+    cases = replay.get('scenarios')
+    if cases:
+        lines.append(t('robust_summary', passed=sum(c['recommended'] for c in cases.values())))
+        for name, case in cases.items():
+            reason = ' · '.join(t(keys[k]) for k in case['issues']) or t('law_nochange')
+            status = t('robust_pass') if case['recommended'] else t('law_recheck', issues=reason)
+            lines.append(t('robust_' + name) + '    ' + status)
     if 'before' in replay:
-        lines.append(t('law_detail'))
+        lines.append(t('robust_detail' if cases else 'law_detail'))
         for key in ('mae', 'tail', 'overshoot', 'settle'):
             values = [replay[side][key] for side in ('before', 'after')]
             lines.append(t(keys[key]) + '    ' + '  →  '.join('—' if v is None else f'{v:.3g}' for v in values))
-    if not replay['recommended']:
+    if not cases and not replay['recommended']:
         issues = ' · '.join(t(keys[k]) for k in replay['issues']) or t('law_nochange')
         lines.append(t('law_recheck', issues=issues))
     if 'harness' in result:
